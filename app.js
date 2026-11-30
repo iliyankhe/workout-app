@@ -548,7 +548,7 @@
     const next = state.uploadQueue[0];
     const isActivity = next.kind === 'activity';
     const body = isActivity
-      ? { date: next.date, name: next.name, minutes: next.minutes, notes: next.notes || '' }
+      ? { date: next.date, name: next.name, minutes: next.minutes, notes: next.notes || '', intensity: INTENSITY[next.intensity] ? next.intensity : 'moderate' }
       : { date: next.date, day: next.day, entries: next.entries, warmup: next.warmup, cooldown: next.cooldown };
     getSession().catch(() => null).then((s) => fetch(SUPABASE.url + (isActivity ? '/rest/v1/activity_logs' : '/rest/v1/workout_logs'), {
       method: 'POST',
@@ -934,7 +934,7 @@
 
   // Import & backup --------------------------------------------------------
   // Shown on the Import tab so you can tell which version of the app your phone has loaded.
-  const APP_VERSION = 'v1.67';
+  const APP_VERSION = 'v1.68';
 
   const PROMPT = [
     'Plan my week using this exact JSON format, and output only the JSON.',
