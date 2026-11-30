@@ -84,7 +84,7 @@
     map[tab]();
   }
 
-  // Daily stretching tab: every stretch with its demo, a set count, a timer, and a tick for each set. Ticks are kept for today only.
+  // Daily stretching tab: each stretch with its demo, a timer, and a tick for each side and set. Ticks are kept for today only.
   function renderStretch() {
     const picks = L.dailyStretchFor(exercises);
     const today = todayISO();
@@ -93,20 +93,24 @@
     let total = 0;
     let done = 0;
     const cards = picks.map((p) => {
-      const n = counts[p.exercise.id] || 2;
+      const n = counts[p.exercise.id] || 1;
+      const sides = p.sides === 2 ? ['L', 'R'] : ['B'];
+      const label = { L: 'Left', R: 'Right', B: 'Both' };
       let boxes = '';
       let allDone = true;
-      for (let i = 0; i < n; i++) {
-        const key = p.exercise.id + '|' + i;
-        total++;
-        if (ticks[key]) done++; else allDone = false;
-        boxes += '<label class="check" style="margin:0 12px 0 0"><input type="checkbox" data-daily-set="' + esc(key) + '" ' + (ticks[key] ? 'checked' : '') + '> Set ' + (i + 1) + '</label>';
+      for (const side of sides) {
+        for (let i = 0; i < n; i++) {
+          const key = p.exercise.id + '|' + side + '|' + i;
+          total++;
+          if (ticks[key]) done++; else allDone = false;
+          boxes += '<label class="check" style="margin:0 12px 0 0"><input type="checkbox" data-daily-set="' + esc(key) + '" ' + (ticks[key] ? 'checked' : '') + '> ' + label[side] + (n > 1 ? ' ' + (i + 1) : '') + '</label>';
+        }
       }
       return '<div class="lift' + (allDone ? ' done' : '') + '">' +
         '<div><strong>' + esc(p.exercise.name) + '</strong></div>' +
-        '<div class="meta">' + esc(p.muscle) + ' · hold ' + esc(p.hold_sec) + ' s per set</div>' +
+        '<div class="meta">' + esc(p.muscle) + ' · hold ' + esc(p.hold_sec) + ' s' + (p.sides === 2 ? ' each side' : '') + '</div>' +
         '<div class="row" style="margin:8px 0">' + boxes + '</div>' +
-        '<div class="row" style="margin:6px 0"><span class="muted">Sets</span>' +
+        '<div class="row" style="margin:6px 0"><span class="muted">Sets per side</span>' +
           '<button class="chip" data-daily-count="' + esc(p.exercise.id) + '" data-delta="-1">− set</button>' +
           '<button class="chip" data-daily-count="' + esc(p.exercise.id) + '" data-delta="1">+ set</button>' +
           '<button class="chip" data-timer="' + esc(p.hold_sec) + '" data-label="' + esc(p.exercise.name) + ' hold">Timer ' + esc(p.hold_sec) + ' s</button></div>' +
@@ -114,7 +118,7 @@
         '</div>';
     }).join('');
     view.innerHTML = '<h2>Daily stretching</h2>' +
-      '<p class="muted" style="font-size:13px">Every day, whatever the workout. ' + done + ' of ' + total + ' sets done today.</p>' +
+      '<p class="muted" style="font-size:13px">About ' + L.dailyMinutes(picks, counts) + ' minutes tonight. ' + done + ' of ' + total + ' done today.</p>' +
       cards;
   }
 
@@ -817,7 +821,7 @@
 
   // Import & backup --------------------------------------------------------
   // Shown on the Import tab so you can tell which version of the app your phone has loaded.
-  const APP_VERSION = 'v1.58';
+  const APP_VERSION = 'v1.59';
 
   const PROMPT = [
     'Plan my week using this exact JSON format, and output only the JSON.',
@@ -1026,7 +1030,7 @@
     if (t.dataset.dailyCount) {
       const id = t.dataset.dailyCount;
       state.stretchSets = state.stretchSets || {};
-      state.stretchSets[id] = Math.min(5, Math.max(1, (state.stretchSets[id] || 2) + Number(t.dataset.delta)));
+      state.stretchSets[id] = Math.min(3, Math.max(1, (state.stretchSets[id] || 1) + Number(t.dataset.delta)));
       save(); render(); return;
     }
     if (t.dataset.plan) { choosePlan(t.dataset.plan); return; }
