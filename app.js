@@ -632,8 +632,49 @@
       '</div>';
   }
 
+  // Activities that count as cardio. Disc golf and tennis-style skill play are left out of cardio minutes, but still count toward muscles.
+  const CARDIO_ACTIVITIES = new Set(['squash', 'biking', 'running', 'swimming', 'basketball', 'walking', 'hiking', 'tennis']);
+  // Per week (Monday to Sunday): cardio minutes from activities, and muscular load as sets per the body map (lifts plus activities).
+  function weeklyLoadHTML() {
+    const today = todayISO();
+    const thisMon = mondayOf(today);
+    const weeks = [];
+    for (let back = 7; back >= 0; back--) weeks.push(addDaysISO(thisMon, -7 * back));
+    const logs = bodyLogs();
+    const exs = bodyExercises();
+    const acts = state.activities || [];
+    const rowsData = weeks.map((mon) => {
+      const sun = addDaysISO(mon, 6);
+      const cardio = acts
+        .filter((a) => a.date >= mon && a.date <= sun && CARDIO_ACTIVITIES.has(activityKey(a.name)))
+        .reduce((sum, a) => sum + (Number(a.minutes) || 0), 0);
+      const region = L.weeklyLoad(logs, exs, sun, 7);
+      const sets = Object.values(region).reduce((x, y) => x + y, 0);
+      return { mon, cardio, sets: Math.round(sets), region };
+    });
+    const maxSets = Math.max(1, ...rowsData.map((r) => r.sets));
+    const maxCardio = Math.max(1, ...rowsData.map((r) => r.cardio));
+    const rows = rowsData.map((r) => '<tr><td>' + esc(new Date(r.mon + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })) + '</td>' +
+      '<td style="text-align:right">' + Math.round(r.cardio) + ' min</td>' +
+      '<td style="width:45%"><div class="barwrap"><div class="bar" style="width:' + Math.round((r.sets / maxSets) * 100) + '%"></div></div></td>' +
+      '<td style="text-align:right">' + r.sets + '</td></tr>').join('');
+    const cur = rowsData[rowsData.length - 1];
+    const top = Object.entries(cur.region).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 6);
+    const topHTML = top.length
+      ? top.map(([k, v]) => esc(REGION_NAMES[k] || k) + ' ' + (Math.round(v * 10) / 10)).join(' · ')
+      : 'No muscle work logged this week.';
+    return '<h2>Weekly load</h2><div class="card">' +
+      '<p class="muted" style="font-size:13px;margin:0 0 8px">This week (Mon to Sun): ' + Math.round(cur.cardio) + ' cardio minutes · ' + cur.sets + ' muscular sets</p>' +
+      '<p class="muted" style="font-size:12px;margin:0 0 8px">Muscles this week: ' + topHTML + '</p>' +
+      '<table><tbody>' +
+      '<tr><td class="muted" style="font-size:12px">Week of</td><td class="muted" style="font-size:12px;text-align:right">Cardio</td><td class="muted" style="font-size:12px">Muscular load</td><td class="muted" style="font-size:12px;text-align:right">Sets</td></tr>' +
+      rows + '</tbody></table>' +
+      '<p class="muted" style="font-size:12px;margin:8px 0 0">Cardio is minutes of squash, biking, running, swimming, basketball, walking, hiking or tennis. Muscular load is sets per muscle; a secondary muscle counts half.</p>' +
+      '</div>';
+  }
+
   function renderProgress() {
-    const summary = workoutSummaryHTML();
+    const summary = workoutSummaryHTML() + weeklyLoadHTML();
     const ids = [...new Set(state.logs.flatMap((l) => l.entries.map((e) => e.exercise_id)))];
     if (!ids.length) {
       view.innerHTML = summary + '<div class="card"><h3>No workouts logged yet</h3><p class="muted">Save a workout on the Workout tab and it will show up here.</p></div>';
@@ -885,7 +926,7 @@
 
   // Import & backup --------------------------------------------------------
   // Shown on the Import tab so you can tell which version of the app your phone has loaded.
-  const APP_VERSION = 'v1.62';
+  const APP_VERSION = 'v1.63';
 
   const PROMPT = [
     'Plan my week using this exact JSON format, and output only the JSON.',
