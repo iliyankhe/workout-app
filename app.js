@@ -84,14 +84,34 @@
     map[tab]();
   }
 
-  // Daily stretching tab: each stretch with its demo, a timer, and a tick for each side and set. Ticks are kept for today only.
+  // Daily stretching tab: a row of the last seven days (tap one to tick it), with each stretch, its demo, a timer and a tick for each side and set.
+  // Ticks are kept for two weeks.
   function renderStretch() {
     const picks = L.dailyStretchFor(exercises);
     const today = todayISO();
-    const ticks = (state.dailyStretch || {})[today] || {};
+    const oldest = addDaysISO(today, -13);
+    const selDay = state.stretchDay && state.stretchDay >= oldest && state.stretchDay <= today ? state.stretchDay : today;
+    const allTicks = state.dailyStretch || {};
     const counts = state.stretchSets || {};
-    let total = 0;
-    let done = 0;
+    const keysFor = (picks2) => picks2.flatMap((p) => {
+      const n = counts[p.exercise.id] || 1;
+      const sides = p.sides === 2 ? ['L', 'R'] : ['B'];
+      return sides.flatMap((side) => Array.from({ length: n }, (_, i) => ({ p, key: p.exercise.id + '|' + side + '|' + i, side, i })));
+    });
+    const allKeys = keysFor(picks);
+    const doneOn = (d) => allKeys.filter((k) => (allTicks[d] || {})[k.key]).length;
+    // Seven-day row, oldest on the left, today on the right.
+    let chips = '';
+    for (let back = 6; back >= 0; back--) {
+      const d = addDaysISO(today, -back);
+      const done = doneOn(d);
+      const all = done === allKeys.length && allKeys.length > 0;
+      const label = new Date(d + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short' });
+      const num = Number(d.slice(8, 10));
+      chips += '<button class="chip' + (d === selDay ? ' on' : '') + '" data-stretch-day="' + d + '" style="text-align:center;min-width:44px;padding:6px 4px">' +
+        label + '<br>' + num + (all ? ' ✓' : (done ? ' · ' + done : '')) + '</button>';
+    }
+    const ticks = allTicks[selDay] || {};
     const cards = picks.map((p) => {
       const n = counts[p.exercise.id] || 1;
       const sides = p.sides === 2 ? ['L', 'R'] : ['B'];
@@ -101,9 +121,8 @@
       for (const side of sides) {
         for (let i = 0; i < n; i++) {
           const key = p.exercise.id + '|' + side + '|' + i;
-          total++;
-          if (ticks[key]) done++; else allDone = false;
-          boxes += '<label class="check" style="margin:0 12px 0 0"><input type="checkbox" data-daily-set="' + esc(key) + '" ' + (ticks[key] ? 'checked' : '') + '> ' + label[side] + (n > 1 ? ' ' + (i + 1) : '') + '</label>';
+          if (!ticks[key]) allDone = false;
+          boxes += '<label class="check" style="margin:0 12px 0 0"><input type="checkbox" data-daily-set="' + esc(key) + '" data-date="' + selDay + '" ' + (ticks[key] ? 'checked' : '') + '> ' + label[side] + (n > 1 ? ' ' + (i + 1) : '') + '</label>';
         }
       }
       return '<div class="lift' + (allDone ? ' done' : '') + '">' +
@@ -117,8 +136,11 @@
         detailsHTML(p.exercise) +
         '</div>';
     }).join('');
+    const shown = doneOn(selDay);
+    const dayName = new Date(selDay + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
     view.innerHTML = '<h2>Daily stretching</h2>' +
-      '<p class="muted" style="font-size:13px">About ' + L.dailyMinutes(picks, counts) + ' minutes tonight. ' + done + ' of ' + total + ' done today.</p>' +
+      '<div class="row" style="margin-bottom:10px">' + chips + '</div>' +
+      '<p class="muted" style="font-size:13px">' + esc(dayName) + (selDay === today ? ' (today)' : '') + ' · about ' + L.dailyMinutes(picks, counts) + ' minutes · ' + shown + ' of ' + allKeys.length + ' done</p>' +
       cards;
   }
 
@@ -569,17 +591,54 @@
     return list.map((id) => '<option value="' + esc(id) + '"' + (id === selected ? ' selected' : '') + '>' + esc(exName(id)) + '</option>').join('');
   }
 
+  // Strength workouts only: each saved session counts once. Stretching and other activities are left out.
+  function workoutSummaryHTML() {
+    const today = todayISO();
+    const thisMon = mondayOf(today);
+    const weeks = [];
+    for (let back = 7; back >= 0; back--) weeks.push(addDaysISO(thisMon, -7 * back));
+    const counts = weeks.map((w) => state.logs.filter((l) => l.date && mondayOf(l.date) === w).length);
+    const total = state.logs.length;
+    if (!total) return '<h2>Workouts</h2><div class="card"><p class="muted">Your saved workouts will show here, one bar per week.</p></div>';
+    const max = Math.max(1, ...counts);
+    const last4 = counts.slice(-4);
+    const last4Total = last4.reduce((a, b) => a + b, 0);
+    const lastDate = state.logs.map((l) => l.date).sort().pop();
+    const daysSince = Math.round((new Date(today + 'T12:00:00') - new Date(lastDate + 'T12:00:00')) / 86400000);
+    // Weeks in a row with at least one workout, counting back from this week (or last week if this week has none yet).
+    let streak = 0;
+    for (let i = counts.length - 1; i >= 0; i--) {
+      if (counts[i] > 0) streak++;
+      else if (i === counts.length - 1) continue;
+      else break;
+    }
+    const rows = weeks.map((w, i) => '<tr><td>' + esc(new Date(w + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })) + '</td>' +
+      '<td style="text-align:right">' + counts[i] + '</td>' +
+      '<td style="width:55%"><div class="barwrap"><div class="bar" style="width:' + Math.round((counts[i] / max) * 100) + '%"></div></div></td></tr>').join('');
+    return '<h2>Workouts</h2><div class="card">' +
+      '<table><tbody>' +
+      '<tr><td>Total workouts</td><td style="text-align:right"><strong>' + total + '</strong></td></tr>' +
+      '<tr><td>Last 4 weeks</td><td style="text-align:right"><strong>' + last4Total + '</strong> (' + (last4Total / 4).toFixed(1) + ' a week)</td></tr>' +
+      '<tr><td>Last workout</td><td style="text-align:right">' + esc(lastDate) + (daysSince <= 0 ? (daysSince === 0 ? ' (today)' : '') : ' (' + daysSince + ' days ago)') + '</td></tr>' +
+      '<tr><td>Weeks in a row</td><td style="text-align:right">' + streak + '</td></tr>' +
+      '</tbody></table>' +
+      '<p class="muted" style="font-size:12px;margin:12px 0 4px">Workouts per week, last 8 weeks</p>' +
+      '<table><tbody>' + rows + '</tbody></table>' +
+      '</div>';
+  }
+
   function renderProgress() {
+    const summary = workoutSummaryHTML();
     const ids = [...new Set(state.logs.flatMap((l) => l.entries.map((e) => e.exercise_id)))];
     if (!ids.length) {
-      view.innerHTML = '<div class="card"><h3>No workouts logged yet</h3><p class="muted">Save a workout on the Workout tab and it will show up here.</p></div>';
+      view.innerHTML = summary + '<div class="card"><h3>No workouts logged yet</h3><p class="muted">Save a workout on the Workout tab and it will show up here.</p></div>';
       return;
     }
     const selected = state.progressEx && index.byId.has(state.progressEx) ? state.progressEx : ids[0];
     const rows = L.exerciseHistory(state.logs, selected);
     const maxW = Math.max(1, ...rows.map((r) => r.topWeight));
     // Typing narrows the dropdown to exercises whose names start with what you type. Empty box = your logged exercises.
-    let html = '<label>Type to find an exercise</label>' +
+    let html = summary + '<label>Type to find an exercise</label>' +
       '<input id="prog-type" placeholder="e.g. Bar" autocomplete="off">' +
       '<label>Exercise</label>' +
       '<select id="prog-ex">' + progressOptions('', selected) + '</select>';
@@ -821,7 +880,7 @@
 
   // Import & backup --------------------------------------------------------
   // Shown on the Import tab so you can tell which version of the app your phone has loaded.
-  const APP_VERSION = 'v1.60';
+  const APP_VERSION = 'v1.61';
 
   const PROMPT = [
     'Plan my week using this exact JSON format, and output only the JSON.',
@@ -1027,6 +1086,7 @@
       queueSoreness(today, t.dataset.region, Number(t.dataset.soreness));
       save(); render(); return;
     }
+    if (t.dataset.stretchDay) { state.stretchDay = t.dataset.stretchDay; render(); return; }
     if (t.dataset.dailyCount) {
       const id = t.dataset.dailyCount;
       state.stretchSets = state.stretchSets || {};
@@ -1111,9 +1171,12 @@
       return;
     }
     if (t.dataset.dailySet) {
-      const today = todayISO();
-      const todays = Object.assign({}, (state.dailyStretch || {})[today], { [t.dataset.dailySet]: t.checked });
-      state.dailyStretch = { [today]: todays };
+      const day = t.dataset.date || todayISO();
+      const oldest = addDaysISO(todayISO(), -13);
+      const next = {};
+      for (const d of Object.keys(state.dailyStretch || {})) if (d >= oldest) next[d] = state.dailyStretch[d];
+      next[day] = Object.assign({}, next[day], { [t.dataset.dailySet]: t.checked });
+      state.dailyStretch = next;
       save(); render(); return;
     }
     if (t.dataset.stretch) {
