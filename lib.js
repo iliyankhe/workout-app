@@ -277,9 +277,8 @@
   const DAILY_STRETCHES = [
     { group: 'Shins', name: 'Standing Gastrocnemius Calf Stretch', sides: 2 },
     { group: 'Shins', name: 'Standing Soleus And Achilles Stretch', sides: 2 },
-    { group: 'Shins', name: 'Posterior Tibialis Stretch', sides: 2 },
-    { group: 'Shins', name: 'Peroneals Stretch', sides: 2 },
-    { group: 'Posture', name: 'Chest And Front Of Shoulder Stretch', sides: 1 },
+    { group: 'Shins', name: 'Ankle Circles', sides: 2 },
+    { group: 'Posture', name: 'Dynamic Chest Stretch', sides: 1 },
     { group: 'Posture', name: 'Shoulder Stretch', sides: 2 },
     { group: 'Posture', name: 'Upper Back Stretch', sides: 1 },
     { group: 'Posture', name: 'Chin To Chest Stretch', sides: 1 },
