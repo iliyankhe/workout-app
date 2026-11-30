@@ -724,7 +724,6 @@
       }
       html += '</div>';
     }
-    html += '<h2>Muscle heatmap & soreness map</h2><div class="card"><p class="muted">Coming next.</p></div>';
     view.innerHTML = html;
   }
 
@@ -934,7 +933,7 @@
 
   // Import & backup --------------------------------------------------------
   // Shown on the Import tab so you can tell which version of the app your phone has loaded.
-  const APP_VERSION = 'v1.68';
+  const APP_VERSION = 'v1.69';
 
   const PROMPT = [
     'Plan my week using this exact JSON format, and output only the JSON.',
