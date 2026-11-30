@@ -634,7 +634,20 @@
   // Intensity multiplies minutes into cardio load: 30 easy minutes = 30, 30 hard minutes = 90. Older entries count as moderate.
   const INTENSITY = { easy: 1, moderate: 2, hard: 3 };
   const intensityOf = (a) => INTENSITY[a.intensity] ? a.intensity : 'moderate';
-  // Per week (Monday to Sunday): cardio minutes and load from activities, and muscular sets from lifts plus activities.
+  // Column chart for the last eight weeks. Each column is scaled to the biggest week, and its value is printed above it.
+  function columnChartHTML(items, color) {
+    const top = Math.max(1, ...items.map((x) => x.value));
+    const cols = items.map((x) => {
+      const h = Math.round((x.value / top) * 100);
+      return '<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;min-width:0">' +
+        '<div style="font-size:11px;color:var(--muted);margin-bottom:3px;white-space:nowrap">' + x.value + '</div>' +
+        '<div style="width:70%;height:' + h + 'px;min-height:' + (x.value > 0 ? 2 : 0) + 'px;background:' + color + ';border-radius:4px 4px 0 0"></div>' +
+        '<div style="font-size:11px;color:var(--muted);margin-top:4px;white-space:nowrap">' + esc(x.label) + '</div>' +
+        '</div>';
+    }).join('');
+    return '<div style="display:flex;align-items:flex-end;gap:4px;height:140px;border-bottom:1px solid var(--line);padding-top:4px">' + cols + '</div>';
+  }
+  // Per week (Monday to Sunday): cardio load and muscular sets, each in its own chart.
   function weeklyLoadHTML() {
     const today = todayISO();
     const thisMon = mondayOf(today);
@@ -651,20 +664,9 @@
       const load = inWeek.reduce((sum, a) => sum + (Number(a.minutes) || 0) * INTENSITY[intensityOf(a)], 0);
       const region = L.weeklyLoad(logs, exs, sun, 7);
       const sets = Math.round(Object.values(region).reduce((x, y) => x + y, 0));
-      return { mon, sun, minutes: Math.round(minutes), load: Math.round(load), sets, region };
+      return { mon, sun, minutes: Math.round(minutes), load: Math.round(load), sets, region, label: fmt(mon) };
     });
-    const top = Math.max(1, ...rowsData.map((r) => r.sets));
     const cur = rowsData[rowsData.length - 1];
-    const bar = (value, max) => '<div style="display:flex;align-items:center;gap:8px"><div class="barwrap" style="flex:1"><div class="bar" style="width:' + Math.round((value / max) * 100) + '%"></div></div><span style="min-width:52px;text-align:right">' + value + ' sets</span></div>';
-    const rows = rowsData.map((r, i) => {
-      const isNow = i === rowsData.length - 1;
-      const cardio = r.minutes > 0
-        ? r.minutes + ' min<br><span class="muted" style="font-size:12px">load ' + r.load + '</span>'
-        : '<span class="muted">none</span>';
-      return '<tr><td>' + esc(fmt(r.mon)) + '–' + esc(fmt(r.sun)) + (isNow ? '<br><span class="muted" style="font-size:12px">this week</span>' : '') + '</td>' +
-        '<td style="text-align:right;white-space:nowrap">' + cardio + '</td>' +
-        '<td style="width:55%">' + bar(r.sets, top) + '</td></tr>';
-    }).join('');
     const muscles = Object.entries(cur.region).filter(([, v]) => v > 0).sort((x, y) => y[1] - x[1]);
     const mTop = Math.max(1, ...muscles.map(([, v]) => v));
     const muscleRows = muscles.length
@@ -672,14 +674,19 @@
           '<div class="barwrap"><div class="bar" style="width:' + Math.round((v / mTop) * 100) + '%"></div></div></td>' +
           '<td style="text-align:right">' + (Math.round(v * 10) / 10) + '</td></tr>').join('')
       : '';
-    return '<h2>Weekly load</h2><div class="card">' +
-      '<p style="margin:0 0 4px"><strong>This week (' + esc(fmt(cur.mon)) + '–' + esc(fmt(cur.sun)) + ')</strong></p>' +
-      '<p class="muted" style="font-size:13px;margin:0 0 12px">' + cur.minutes + ' cardio minutes (load ' + cur.load + ') · ' + cur.sets + ' muscular sets</p>' +
-      '<p class="muted" style="font-size:12px;margin:0 0 4px">Last 8 weeks. Each bar is compared with the busiest week, ' + top + ' sets (full bar).</p>' +
-      '<table><tbody>' + rows + '</tbody></table>' +
-      (muscleRows ? '<p class="muted" style="font-size:12px;margin:14px 0 4px">Muscles this week (sets; a secondary muscle counts half). Full bar = ' + (Math.round(mTop * 10) / 10) + ' sets.</p>' +
+    const cardioChart = columnChartHTML(rowsData.map((r) => ({ label: r.label, value: r.load })), 'var(--accent)');
+    const muscleChart = columnChartHTML(rowsData.map((r) => ({ label: r.label, value: r.sets })), 'var(--warn)');
+    return '<h2>Cardio load</h2><div class="card">' +
+      '<p style="margin:0 0 4px"><strong>This week (' + esc(fmt(cur.mon)) + '–' + esc(fmt(cur.sun)) + ')</strong>: ' + cur.minutes + ' minutes, load ' + cur.load + '</p>' +
+      '<p class="muted" style="font-size:12px;margin:0 0 10px">Load is minutes times intensity: easy 1, moderate 2, hard 3. Cardio is squash, biking, running, swimming, basketball, walking, hiking and tennis.</p>' +
+      cardioChart +
+      '</div>' +
+      '<h2>Muscular load</h2><div class="card">' +
+      '<p style="margin:0 0 4px"><strong>This week</strong>: ' + cur.sets + ' sets</p>' +
+      '<p class="muted" style="font-size:12px;margin:0 0 10px">Sets per week from lifts and activities. A secondary muscle counts half.</p>' +
+      muscleChart +
+      (muscleRows ? '<p class="muted" style="font-size:12px;margin:14px 0 4px">Muscles this week (sets). Full bar = ' + (Math.round(mTop * 10) / 10) + '.</p>' +
         '<table><tbody>' + muscleRows + '</tbody></table>' : '') +
-      '<p class="muted" style="font-size:12px;margin:12px 0 0">Cardio counts squash, biking, running, swimming, basketball, walking, hiking and tennis. Cardio load is minutes times intensity (easy 1, moderate 2, hard 3). Strength lifts count only toward muscular sets, not cardio.</p>' +
       '</div>';
   }
 
@@ -935,7 +942,7 @@
 
   // Import & backup --------------------------------------------------------
   // Shown on the Import tab so you can tell which version of the app your phone has loaded.
-  const APP_VERSION = 'v1.70';
+  const APP_VERSION = 'v1.71';
 
   const PROMPT = [
     'Plan my week using this exact JSON format, and output only the JSON.',
