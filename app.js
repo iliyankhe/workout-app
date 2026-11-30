@@ -419,7 +419,9 @@
     tennis: { primary: ['shoulders', 'forearms', 'obliques'], secondary: ['quadriceps', 'calves', 'glutes'] },
   };
   // Activities count toward the body map as sets: about one set per 15 minutes.
-  function activityKey(name) { return L.normalizeName(name); }
+  // Common short names map to the activity they mean, so "Walk" counts as walking and "Bike" as biking.
+  const ACTIVITY_ALIASES = { walk: 'walking', run: 'running', bike: 'biking', cycling: 'biking', bicycle: 'biking', swim: 'swimming', hike: 'hiking' };
+  function activityKey(name) { const k = L.normalizeName(name); return ACTIVITY_ALIASES[k] || k; }
   function bodyLogs() {
     const acts = (state.activities || []).filter((a) => ACTIVITY_MUSCLES[activityKey(a.name)]);
     return state.logs.concat(acts.map((a) => ({
@@ -933,7 +935,7 @@
 
   // Import & backup --------------------------------------------------------
   // Shown on the Import tab so you can tell which version of the app your phone has loaded.
-  const APP_VERSION = 'v1.69';
+  const APP_VERSION = 'v1.70';
 
   const PROMPT = [
     'Plan my week using this exact JSON format, and output only the JSON.',
