@@ -272,13 +272,32 @@
       .map((p) => Object.assign(p, { hold_sec: cfg.hold_sec }));
   }
 
-  // Daily stretching, every day whatever the workout: one static stretch for each main muscle group.
-  const DAILY_MUSCLES = ['hamstrings', 'quadriceps', 'calves', 'lower back', 'shoulders', 'abdominals', 'adductors', 'middle back', 'lats', 'glutes', 'chest', 'biceps', 'triceps', 'neck'];
+  // Daily stretching, every day whatever the workout. Chosen for shin splints, posture and flexibility.
+  // Names must match the library exactly; any that are missing are skipped.
+  const DAILY_STRETCHES = [
+    { group: 'Shins', name: 'Standing Gastrocnemius Calf Stretch' },
+    { group: 'Shins', name: 'Standing Soleus And Achilles Stretch' },
+    { group: 'Shins', name: 'Posterior Tibialis Stretch' },
+    { group: 'Shins', name: 'Peroneals Stretch' },
+    { group: 'Posture', name: 'Chest And Front Of Shoulder Stretch' },
+    { group: 'Posture', name: 'Shoulder Stretch' },
+    { group: 'Posture', name: 'Upper Back Stretch' },
+    { group: 'Posture', name: 'Chin To Chest Stretch' },
+    { group: 'Posture', name: 'Cat Stretch' },
+    { group: 'Posture', name: 'Standing Hip Flexors' },
+    { group: 'Flexibility', name: 'Hamstring Stretch' },
+    { group: 'Flexibility', name: 'Knee Across The Body' },
+    { group: 'Flexibility', name: 'Side Lying Groin Stretch' },
+    { group: 'Flexibility', name: "Child's Pose" },
+  ];
   function dailyStretchFor(exercises, opts) {
     const cfg = Object.assign({ hold_sec: 30 }, opts || {});
-    const stretches = exercises.filter((e) => e.category === 'stretching' && !STRETCH_SKIP.test(e.name));
-    return pickPerMuscle(DAILY_MUSCLES, stretches, DAILY_MUSCLES.length, null)
-      .map((p) => Object.assign(p, { hold_sec: cfg.hold_sec }));
+    const out = [];
+    for (const d of DAILY_STRETCHES) {
+      const exercise = exercises.find((e) => e.name === d.name);
+      if (exercise) out.push({ muscle: d.group, exercise, hold_sec: cfg.hold_sec });
+    }
+    return out;
   }
 
   function warmupFor(dayExerciseIds, exercises, opts) {
