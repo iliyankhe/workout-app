@@ -99,9 +99,22 @@
       }).join('') + '</div>';
   }
 
+  // Daily stretching: shown every day, whatever the workout. Ticks are kept for today only.
+  function dailyStretchCard() {
+    const picks = L.dailyStretchFor(exercises);
+    if (!picks.length) return '';
+    const ticks = (state.dailyStretch || {})[todayISO()] || {};
+    const done = picks.filter((p) => ticks[p.exercise.id]).length;
+    return '<h2>Daily stretching</h2><div class="card">' +
+      '<p class="muted" style="font-size:13px">Every day, whatever the workout. Hold each for about ' + picks[0].hold_sec + ' seconds. ' + done + ' of ' + picks.length + ' done today.</p>' +
+      picks.map((p) => '<label class="check" style="margin:4px 0"><input type="checkbox" data-daily="' + esc(p.exercise.id) + '" ' + (ticks[p.exercise.id] ? 'checked' : '') + '>' +
+        esc(p.exercise.name) + ' <span class="muted">· ' + esc(p.muscle) + '</span></label>').join('') +
+      '</div>';
+  }
+
   function renderWorkout() {
     const plan = state.workoutPlan;
-    let html = '';
+    let html = dailyStretchCard();
     if (!plan) {
       html += '<div class="card"><h3>No workout plan yet</h3><p class="muted">Plan with Claude, then paste or upload the JSON in the Import tab.</p></div>';
     } else {
@@ -783,7 +796,7 @@
 
   // Import & backup --------------------------------------------------------
   // Shown on the Import tab so you can tell which version of the app your phone has loaded.
-  const APP_VERSION = 'v1.55';
+  const APP_VERSION = 'v1.56';
 
   const PROMPT = [
     'Plan my week using this exact JSON format, and output only the JSON.',
@@ -1065,6 +1078,12 @@
       const ex = day.exercises.find((x) => x.exercise_id === t.dataset.target);
       if (ex) { if (t.value === '') delete ex.target_lb; else ex.target_lb = Number(t.value); save(); }
       return;
+    }
+    if (t.dataset.daily) {
+      const today = todayISO();
+      const todays = Object.assign({}, (state.dailyStretch || {})[today], { [t.dataset.daily]: t.checked });
+      state.dailyStretch = { [today]: todays };
+      save(); render(); return;
     }
     if (t.dataset.stretch) {
       doneStretch[t.dataset.stretch] = t.checked;

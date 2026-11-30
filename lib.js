@@ -272,6 +272,15 @@
       .map((p) => Object.assign(p, { hold_sec: cfg.hold_sec }));
   }
 
+  // Daily stretching, every day whatever the workout: one static stretch for each main muscle group.
+  const DAILY_MUSCLES = ['hamstrings', 'quadriceps', 'calves', 'lower back', 'shoulders', 'abdominals', 'adductors', 'middle back', 'lats', 'glutes', 'chest', 'biceps', 'triceps', 'neck'];
+  function dailyStretchFor(exercises, opts) {
+    const cfg = Object.assign({ hold_sec: 30 }, opts || {});
+    const stretches = exercises.filter((e) => e.category === 'stretching' && !STRETCH_SKIP.test(e.name));
+    return pickPerMuscle(DAILY_MUSCLES, stretches, DAILY_MUSCLES.length, null)
+      .map((p) => Object.assign(p, { hold_sec: cfg.hold_sec }));
+  }
+
   function warmupFor(dayExerciseIds, exercises, opts) {
     const cfg = Object.assign({ max: 4 }, opts || {});
     const byId = new Map(exercises.map((e) => [e.id, e]));
@@ -449,7 +458,7 @@
     DENSITY_G_PER_CUP, densityFor, convertGrams, formatAmount, normalizeName,
     sectionFor, buildLibraryIndex, resolveExercise,
     validateWorkoutPlan, validateMealPlan,
-    buildShoppingList, exerciseHistory, compareSessions, cooldownFor, warmupFor,
+    buildShoppingList, exerciseHistory, compareSessions, cooldownFor, warmupFor, dailyStretchFor,
     REGION_OF, weeklyLoad, latestSoreness, autoSoreness, shiftISO, replacementsFor,
   };
 
