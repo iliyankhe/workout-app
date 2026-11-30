@@ -638,7 +638,7 @@
   // Intensity multiplies minutes into cardio load: 30 easy minutes = 30, 30 hard minutes = 90. Older entries count as moderate.
   const INTENSITY = { easy: 1, moderate: 2, hard: 3 };
   const intensityOf = (a) => INTENSITY[a.intensity] ? a.intensity : 'moderate';
-  // Per week (Monday to Sunday): cardio minutes, cardio load, and muscular load as sets per the body map (lifts plus activities).
+  // Per week (Monday to Sunday): cardio minutes and load from activities, and muscular sets from lifts plus activities.
   function weeklyLoadHTML() {
     const today = todayISO();
     const thisMon = mondayOf(today);
@@ -647,6 +647,7 @@
     const logs = bodyLogs();
     const exs = bodyExercises();
     const acts = state.activities || [];
+    const fmt = (d) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
     const rowsData = weeks.map((mon) => {
       const sun = addDaysISO(mon, 6);
       const inWeek = acts.filter((a) => a.date >= mon && a.date <= sun && CARDIO_ACTIVITIES.has(activityKey(a.name)));
@@ -654,25 +655,35 @@
       const load = inWeek.reduce((sum, a) => sum + (Number(a.minutes) || 0) * INTENSITY[intensityOf(a)], 0);
       const region = L.weeklyLoad(logs, exs, sun, 7);
       const sets = Math.round(Object.values(region).reduce((x, y) => x + y, 0));
-      return { mon, minutes, load: Math.round(load), sets, region };
+      return { mon, sun, minutes: Math.round(minutes), load: Math.round(load), sets, region };
     });
-    const maxSets = Math.max(1, ...rowsData.map((r) => r.sets));
-    const rows = rowsData.map((r) => '<tr><td>' + esc(new Date(r.mon + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })) + '</td>' +
-      '<td style="text-align:right">' + Math.round(r.minutes) + ' min<br><span class="muted" style="font-size:12px">load ' + r.load + '</span></td>' +
-      '<td style="width:40%"><div class="barwrap"><div class="bar" style="width:' + Math.round((r.sets / maxSets) * 100) + '%"></div></div></td>' +
-      '<td style="text-align:right">' + r.sets + '</td></tr>').join('');
+    const top = Math.max(1, ...rowsData.map((r) => r.sets));
     const cur = rowsData[rowsData.length - 1];
-    const top = Object.entries(cur.region).filter(([, v]) => v > 0).sort((x, y) => y[1] - x[1]).slice(0, 6);
-    const topHTML = top.length
-      ? top.map(([k, v]) => esc(REGION_NAMES[k] || k) + ' ' + (Math.round(v * 10) / 10)).join(' · ')
-      : 'No muscle work logged this week.';
+    const bar = (value, max) => '<div style="display:flex;align-items:center;gap:8px"><div class="barwrap" style="flex:1"><div class="bar" style="width:' + Math.round((value / max) * 100) + '%"></div></div><span style="min-width:52px;text-align:right">' + value + ' sets</span></div>';
+    const rows = rowsData.map((r, i) => {
+      const isNow = i === rowsData.length - 1;
+      const cardio = r.minutes > 0
+        ? r.minutes + ' min<br><span class="muted" style="font-size:12px">load ' + r.load + '</span>'
+        : '<span class="muted">none</span>';
+      return '<tr><td>' + esc(fmt(r.mon)) + '–' + esc(fmt(r.sun)) + (isNow ? '<br><span class="muted" style="font-size:12px">this week</span>' : '') + '</td>' +
+        '<td style="text-align:right;white-space:nowrap">' + cardio + '</td>' +
+        '<td style="width:55%">' + bar(r.sets, top) + '</td></tr>';
+    }).join('');
+    const muscles = Object.entries(cur.region).filter(([, v]) => v > 0).sort((x, y) => y[1] - x[1]);
+    const mTop = Math.max(1, ...muscles.map(([, v]) => v));
+    const muscleRows = muscles.length
+      ? muscles.map(([k, v]) => '<tr><td>' + esc(REGION_NAMES[k] || k) + '</td><td style="width:60%">' +
+          '<div class="barwrap"><div class="bar" style="width:' + Math.round((v / mTop) * 100) + '%"></div></div></td>' +
+          '<td style="text-align:right">' + (Math.round(v * 10) / 10) + '</td></tr>').join('')
+      : '';
     return '<h2>Weekly load</h2><div class="card">' +
-      '<p class="muted" style="font-size:13px;margin:0 0 6px">This week (Mon to Sun): ' + Math.round(cur.minutes) + ' cardio minutes, load ' + cur.load + ' · ' + cur.sets + ' muscular sets</p>' +
-      '<p class="muted" style="font-size:12px;margin:0 0 8px">Muscles this week: ' + topHTML + '</p>' +
-      '<table><tbody>' +
-      '<tr><td class="muted" style="font-size:12px">Week of</td><td class="muted" style="font-size:12px;text-align:right">Cardio</td><td class="muted" style="font-size:12px">Muscular load</td><td class="muted" style="font-size:12px;text-align:right">Sets</td></tr>' +
-      rows + '</tbody></table>' +
-      '<p class="muted" style="font-size:12px;margin:8px 0 0">Cardio load is minutes times intensity (easy 1, moderate 2, hard 3). Cardio counts squash, biking, running, swimming, basketball, walking, hiking and tennis. Muscular load is sets per muscle; a secondary muscle counts half. Intensity is kept on this phone and in backups, not on the account.</p>' +
+      '<p style="margin:0 0 4px"><strong>This week (' + esc(fmt(cur.mon)) + '–' + esc(fmt(cur.sun)) + ')</strong></p>' +
+      '<p class="muted" style="font-size:13px;margin:0 0 12px">' + cur.minutes + ' cardio minutes (load ' + cur.load + ') · ' + cur.sets + ' muscular sets</p>' +
+      '<p class="muted" style="font-size:12px;margin:0 0 4px">Last 8 weeks. Each bar is compared with the busiest week, ' + top + ' sets (full bar).</p>' +
+      '<table><tbody>' + rows + '</tbody></table>' +
+      (muscleRows ? '<p class="muted" style="font-size:12px;margin:14px 0 4px">Muscles this week (sets; a secondary muscle counts half). Full bar = ' + (Math.round(mTop * 10) / 10) + ' sets.</p>' +
+        '<table><tbody>' + muscleRows + '</tbody></table>' : '') +
+      '<p class="muted" style="font-size:12px;margin:12px 0 0">Cardio counts squash, biking, running, swimming, basketball, walking, hiking and tennis. Cardio load is minutes times intensity (easy 1, moderate 2, hard 3). Strength lifts count only toward muscular sets, not cardio.</p>' +
       '</div>';
   }
 
@@ -929,7 +940,7 @@
 
   // Import & backup --------------------------------------------------------
   // Shown on the Import tab so you can tell which version of the app your phone has loaded.
-  const APP_VERSION = 'v1.65';
+  const APP_VERSION = 'v1.66';
 
   const PROMPT = [
     'Plan my week using this exact JSON format, and output only the JSON.',
