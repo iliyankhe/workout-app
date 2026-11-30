@@ -437,13 +437,14 @@
     const list = (state.activities || []).map((a, i) => ({ a, i })).sort((x, y) => (y.a.date || '').localeCompare(x.a.date || '')).slice(0, 10);
     const rows = list.map(({ a, i }) =>
       '<div class="row" style="justify-content:space-between;align-items:center;margin-top:8px">' +
-      '<span>' + esc(a.date) + ' · ' + esc(a.name) + ' · ' + esc(a.minutes) + ' min' + (a.notes ? ' · ' + esc(a.notes) : '') + '</span>' +
+      '<span>' + esc(a.date) + ' · ' + esc(a.name) + ' · ' + esc(a.minutes) + ' min · ' + esc(intensityOf(a)) + (a.notes ? ' · ' + esc(a.notes) : '') + '</span>' +
       '<button class="bad" style="color:var(--bad)" data-del-activity="' + i + '">Delete</button></div>').join('');
     return '<h2>Other activity</h2><div class="card">' +
       '<label>Activity</label><input id="act-name" list="act-ideas" placeholder="e.g. Squash" maxlength="99">' +
       '<datalist id="act-ideas">' + ACTIVITY_IDEAS.map((n) => '<option value="' + esc(n) + '">').join('') + '</datalist>' +
       '<div class="row"><div><label>Minutes</label><input id="act-minutes" class="num" inputmode="numeric" placeholder="45"></div>' +
       '<div><label>Date</label><input id="act-date" type="date" value="' + esc(todayISO()) + '"></div></div>' +
+      '<label>How hard</label><select id="act-intensity"><option value="easy">Easy</option><option value="moderate" selected>Moderate</option><option value="hard">Hard</option></select>' +
       '<label>Notes (optional)</label><input id="act-notes" placeholder="e.g. 3 games" maxlength="499">' +
       '<div class="row" style="margin-top:8px"><button class="primary" id="save-activity">Save activity</button></div>' +
       (rows ? '<p class="muted" style="margin-top:12px">Recent</p>' + rows : '') +
@@ -632,9 +633,12 @@
       '</div>';
   }
 
-  // Activities that count as cardio. Disc golf and tennis-style skill play are left out of cardio minutes, but still count toward muscles.
+  // Activities that count as cardio. Disc golf is left out.
   const CARDIO_ACTIVITIES = new Set(['squash', 'biking', 'running', 'swimming', 'basketball', 'walking', 'hiking', 'tennis']);
-  // Per week (Monday to Sunday): cardio minutes from activities, and muscular load as sets per the body map (lifts plus activities).
+  // Intensity multiplies minutes into cardio load: 30 easy minutes = 30, 30 hard minutes = 90. Older entries count as moderate.
+  const INTENSITY = { easy: 1, moderate: 2, hard: 3 };
+  const intensityOf = (a) => INTENSITY[a.intensity] ? a.intensity : 'moderate';
+  // Per week (Monday to Sunday): cardio minutes, cardio load, and muscular load as sets per the body map (lifts plus activities).
   function weeklyLoadHTML() {
     const today = todayISO();
     const thisMon = mondayOf(today);
@@ -645,36 +649,60 @@
     const acts = state.activities || [];
     const rowsData = weeks.map((mon) => {
       const sun = addDaysISO(mon, 6);
-      const cardio = acts
-        .filter((a) => a.date >= mon && a.date <= sun && CARDIO_ACTIVITIES.has(activityKey(a.name)))
-        .reduce((sum, a) => sum + (Number(a.minutes) || 0), 0);
+      const inWeek = acts.filter((a) => a.date >= mon && a.date <= sun && CARDIO_ACTIVITIES.has(activityKey(a.name)));
+      const minutes = inWeek.reduce((sum, a) => sum + (Number(a.minutes) || 0), 0);
+      const load = inWeek.reduce((sum, a) => sum + (Number(a.minutes) || 0) * INTENSITY[intensityOf(a)], 0);
       const region = L.weeklyLoad(logs, exs, sun, 7);
-      const sets = Object.values(region).reduce((x, y) => x + y, 0);
-      return { mon, cardio, sets: Math.round(sets), region };
+      const sets = Math.round(Object.values(region).reduce((x, y) => x + y, 0));
+      return { mon, minutes, load: Math.round(load), sets, region };
     });
     const maxSets = Math.max(1, ...rowsData.map((r) => r.sets));
-    const maxCardio = Math.max(1, ...rowsData.map((r) => r.cardio));
     const rows = rowsData.map((r) => '<tr><td>' + esc(new Date(r.mon + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })) + '</td>' +
-      '<td style="text-align:right">' + Math.round(r.cardio) + ' min</td>' +
-      '<td style="width:45%"><div class="barwrap"><div class="bar" style="width:' + Math.round((r.sets / maxSets) * 100) + '%"></div></div></td>' +
+      '<td style="text-align:right">' + Math.round(r.minutes) + ' min<br><span class="muted" style="font-size:12px">load ' + r.load + '</span></td>' +
+      '<td style="width:40%"><div class="barwrap"><div class="bar" style="width:' + Math.round((r.sets / maxSets) * 100) + '%"></div></div></td>' +
       '<td style="text-align:right">' + r.sets + '</td></tr>').join('');
     const cur = rowsData[rowsData.length - 1];
-    const top = Object.entries(cur.region).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 6);
+    const top = Object.entries(cur.region).filter(([, v]) => v > 0).sort((x, y) => y[1] - x[1]).slice(0, 6);
     const topHTML = top.length
       ? top.map(([k, v]) => esc(REGION_NAMES[k] || k) + ' ' + (Math.round(v * 10) / 10)).join(' · ')
       : 'No muscle work logged this week.';
     return '<h2>Weekly load</h2><div class="card">' +
-      '<p class="muted" style="font-size:13px;margin:0 0 8px">This week (Mon to Sun): ' + Math.round(cur.cardio) + ' cardio minutes · ' + cur.sets + ' muscular sets</p>' +
+      '<p class="muted" style="font-size:13px;margin:0 0 6px">This week (Mon to Sun): ' + Math.round(cur.minutes) + ' cardio minutes, load ' + cur.load + ' · ' + cur.sets + ' muscular sets</p>' +
       '<p class="muted" style="font-size:12px;margin:0 0 8px">Muscles this week: ' + topHTML + '</p>' +
       '<table><tbody>' +
       '<tr><td class="muted" style="font-size:12px">Week of</td><td class="muted" style="font-size:12px;text-align:right">Cardio</td><td class="muted" style="font-size:12px">Muscular load</td><td class="muted" style="font-size:12px;text-align:right">Sets</td></tr>' +
       rows + '</tbody></table>' +
-      '<p class="muted" style="font-size:12px;margin:8px 0 0">Cardio is minutes of squash, biking, running, swimming, basketball, walking, hiking or tennis. Muscular load is sets per muscle; a secondary muscle counts half.</p>' +
+      '<p class="muted" style="font-size:12px;margin:8px 0 0">Cardio load is minutes times intensity (easy 1, moderate 2, hard 3). Cardio counts squash, biking, running, swimming, basketball, walking, hiking and tennis. Muscular load is sets per muscle; a secondary muscle counts half. Intensity is kept on this phone and in backups, not on the account.</p>' +
+      '</div>';
+  }
+
+  // VO2 max cannot be worked out from logged sessions alone: it needs heart rate or a test. So you enter a reading from your watch, a lab, or a Cooper 12-minute run.
+  function fitnessHTML() {
+    const readings = state.vo2 || [];
+    const sorted = readings.map((r, i) => ({ r, i })).sort((x, y) => x.r.date.localeCompare(y.r.date));
+    const latest = sorted.length ? sorted[sorted.length - 1].r : null;
+    const first = sorted.length ? sorted[0].r : null;
+    const change = latest && first && sorted.length > 1 ? Math.round((latest.value - first.value) * 10) / 10 : null;
+    const rows = sorted.slice(-10).reverse().map(({ r, i }) =>
+      '<div class="row" style="justify-content:space-between;align-items:center;margin-top:6px"><span>' + esc(r.date) + ' · ' + esc(r.value) + ' · ' + esc(r.source) + '</span>' +
+      '<button class="bad" style="color:var(--bad)" data-del-vo2="' + i + '">Delete</button></div>').join('');
+    return '<h2>Fitness</h2><div class="card">' +
+      (latest
+        ? '<p style="margin:0 0 4px"><strong>VO2 max: ' + esc(latest.value) + '</strong> mL/kg/min (' + esc(latest.date) + ', ' + esc(latest.source) + ')' +
+          (change !== null ? '<br><span class="muted" style="font-size:13px">' + (change >= 0 ? '+' : '') + change + ' since ' + esc(first.date) + '</span>' : '') + '</p>'
+        : '<p class="muted" style="margin:0 0 4px">No VO2 max reading yet. Enter one below.</p>') +
+      '<p class="muted" style="font-size:12px;margin:6px 0 10px">Use the number from your watch or app, a lab test, or a Cooper 12-minute run. Enter the distance for a Cooper run and the value is worked out for you.</p>' +
+      '<div class="row"><div><label>Date</label><input id="vo2-date" type="date" value="' + esc(todayISO()) + '"></div>' +
+      '<div><label>VO2 max (mL/kg/min)</label><input id="vo2-value" class="num" inputmode="decimal" placeholder="45"></div></div>' +
+      '<label>Source</label><select id="vo2-source"><option>Watch or app</option><option>Lab test</option><option>Cooper 12-minute run</option></select>' +
+      '<label>Cooper run distance in metres (only for a Cooper run)</label><input id="vo2-dist" class="num" inputmode="numeric" placeholder="2400">' +
+      '<div class="row" style="margin-top:8px"><button class="primary" id="save-vo2">Save reading</button></div>' +
+      (rows ? '<p class="muted" style="margin-top:12px">Readings</p>' + rows : '') +
       '</div>';
   }
 
   function renderProgress() {
-    const summary = workoutSummaryHTML() + weeklyLoadHTML();
+    const summary = workoutSummaryHTML() + weeklyLoadHTML() + fitnessHTML();
     const ids = [...new Set(state.logs.flatMap((l) => l.entries.map((e) => e.exercise_id)))];
     if (!ids.length) {
       view.innerHTML = summary + '<div class="card"><h3>No workouts logged yet</h3><p class="muted">Save a workout on the Workout tab and it will show up here.</p></div>';
@@ -926,7 +954,7 @@
 
   // Import & backup --------------------------------------------------------
   // Shown on the Import tab so you can tell which version of the app your phone has loaded.
-  const APP_VERSION = 'v1.63';
+  const APP_VERSION = 'v1.64';
 
   const PROMPT = [
     'Plan my week using this exact JSON format, and output only the JSON.',
@@ -1033,6 +1061,20 @@
   view.addEventListener('click', (ev) => {
     const t = ev.target;
     if (t.id === 'save-session') { saveSession(Number(t.dataset.day)); return; }
+    if (t.id === 'save-vo2') {
+      const date = document.getElementById('vo2-date').value || todayISO();
+      const source = document.getElementById('vo2-source').value;
+      const dist = Number(document.getElementById('vo2-dist').value);
+      let value = Number(document.getElementById('vo2-value').value);
+      if (source === 'Cooper 12-minute run') {
+        if (!(dist > 0)) { toast('Enter the distance you ran in 12 minutes.', 'err'); return; }
+        value = (dist - 504.9) / 44.73; // Cooper: VO2 max = (metres - 504.9) / 44.73
+      }
+      if (!(value >= 10 && value <= 100)) { toast('Enter a VO2 max between 10 and 100.', 'err'); return; }
+      state.vo2 = (state.vo2 || []).concat([{ date, value: Math.round(value * 10) / 10, source }]);
+      save(); render(); toast('VO2 max saved.', 'ok');
+      return;
+    }
     if (t.id === 'save-activity') {
       const name = (document.getElementById('act-name').value || '').trim();
       const minutes = Math.round(Number(document.getElementById('act-minutes').value));
@@ -1040,12 +1082,20 @@
       const notes = (document.getElementById('act-notes').value || '').trim();
       if (!name) { toast('Type the activity, for example Squash.', 'err'); return; }
       if (!(minutes > 0 && minutes < 1440)) { toast('Enter the minutes, for example 45.', 'err'); return; }
-      const a = { date, name, minutes, notes };
+      const intensity = document.getElementById('act-intensity').value || 'moderate';
+      const a = { date, name, minutes, notes, intensity };
       state.activities = (state.activities || []).concat([a]);
       save();
       queueUpload(Object.assign({ kind: 'activity' }, a));
       toast('Saved ' + name + '.', 'ok');
       render();
+      return;
+    }
+    if (t.dataset.delVo2 != null) {
+      const i = Number(t.dataset.delVo2);
+      if ((state.vo2 || [])[i] && confirm('Delete this VO2 max reading? This only removes it from this phone.')) {
+        state.vo2.splice(i, 1); save(); render(); toast('Reading deleted.', 'ok');
+      }
       return;
     }
     if (t.dataset.delActivity != null) {
