@@ -676,33 +676,8 @@
       '</div>';
   }
 
-  // VO2 max cannot be worked out from logged sessions alone: it needs heart rate or a test. So you enter a reading from your watch, a lab, or a Cooper 12-minute run.
-  function fitnessHTML() {
-    const readings = state.vo2 || [];
-    const sorted = readings.map((r, i) => ({ r, i })).sort((x, y) => x.r.date.localeCompare(y.r.date));
-    const latest = sorted.length ? sorted[sorted.length - 1].r : null;
-    const first = sorted.length ? sorted[0].r : null;
-    const change = latest && first && sorted.length > 1 ? Math.round((latest.value - first.value) * 10) / 10 : null;
-    const rows = sorted.slice(-10).reverse().map(({ r, i }) =>
-      '<div class="row" style="justify-content:space-between;align-items:center;margin-top:6px"><span>' + esc(r.date) + ' · ' + esc(r.value) + ' · ' + esc(r.source) + '</span>' +
-      '<button class="bad" style="color:var(--bad)" data-del-vo2="' + i + '">Delete</button></div>').join('');
-    return '<h2>Fitness</h2><div class="card">' +
-      (latest
-        ? '<p style="margin:0 0 4px"><strong>VO2 max: ' + esc(latest.value) + '</strong> mL/kg/min (' + esc(latest.date) + ', ' + esc(latest.source) + ')' +
-          (change !== null ? '<br><span class="muted" style="font-size:13px">' + (change >= 0 ? '+' : '') + change + ' since ' + esc(first.date) + '</span>' : '') + '</p>'
-        : '<p class="muted" style="margin:0 0 4px">No VO2 max reading yet. Enter one below.</p>') +
-      '<p class="muted" style="font-size:12px;margin:6px 0 10px">Use the number from your watch or app, a lab test, or a Cooper 12-minute run. Enter the distance for a Cooper run and the value is worked out for you.</p>' +
-      '<div class="row"><div><label>Date</label><input id="vo2-date" type="date" value="' + esc(todayISO()) + '"></div>' +
-      '<div><label>VO2 max (mL/kg/min)</label><input id="vo2-value" class="num" inputmode="decimal" placeholder="45"></div></div>' +
-      '<label>Source</label><select id="vo2-source"><option>Watch or app</option><option>Lab test</option><option>Cooper 12-minute run</option></select>' +
-      '<label>Cooper run distance in metres (only for a Cooper run)</label><input id="vo2-dist" class="num" inputmode="numeric" placeholder="2400">' +
-      '<div class="row" style="margin-top:8px"><button class="primary" id="save-vo2">Save reading</button></div>' +
-      (rows ? '<p class="muted" style="margin-top:12px">Readings</p>' + rows : '') +
-      '</div>';
-  }
-
   function renderProgress() {
-    const summary = workoutSummaryHTML() + weeklyLoadHTML() + fitnessHTML();
+    const summary = workoutSummaryHTML() + weeklyLoadHTML();
     const ids = [...new Set(state.logs.flatMap((l) => l.entries.map((e) => e.exercise_id)))];
     if (!ids.length) {
       view.innerHTML = summary + '<div class="card"><h3>No workouts logged yet</h3><p class="muted">Save a workout on the Workout tab and it will show up here.</p></div>';
@@ -954,7 +929,7 @@
 
   // Import & backup --------------------------------------------------------
   // Shown on the Import tab so you can tell which version of the app your phone has loaded.
-  const APP_VERSION = 'v1.64';
+  const APP_VERSION = 'v1.65';
 
   const PROMPT = [
     'Plan my week using this exact JSON format, and output only the JSON.',
@@ -1061,20 +1036,6 @@
   view.addEventListener('click', (ev) => {
     const t = ev.target;
     if (t.id === 'save-session') { saveSession(Number(t.dataset.day)); return; }
-    if (t.id === 'save-vo2') {
-      const date = document.getElementById('vo2-date').value || todayISO();
-      const source = document.getElementById('vo2-source').value;
-      const dist = Number(document.getElementById('vo2-dist').value);
-      let value = Number(document.getElementById('vo2-value').value);
-      if (source === 'Cooper 12-minute run') {
-        if (!(dist > 0)) { toast('Enter the distance you ran in 12 minutes.', 'err'); return; }
-        value = (dist - 504.9) / 44.73; // Cooper: VO2 max = (metres - 504.9) / 44.73
-      }
-      if (!(value >= 10 && value <= 100)) { toast('Enter a VO2 max between 10 and 100.', 'err'); return; }
-      state.vo2 = (state.vo2 || []).concat([{ date, value: Math.round(value * 10) / 10, source }]);
-      save(); render(); toast('VO2 max saved.', 'ok');
-      return;
-    }
     if (t.id === 'save-activity') {
       const name = (document.getElementById('act-name').value || '').trim();
       const minutes = Math.round(Number(document.getElementById('act-minutes').value));
@@ -1089,13 +1050,6 @@
       queueUpload(Object.assign({ kind: 'activity' }, a));
       toast('Saved ' + name + '.', 'ok');
       render();
-      return;
-    }
-    if (t.dataset.delVo2 != null) {
-      const i = Number(t.dataset.delVo2);
-      if ((state.vo2 || [])[i] && confirm('Delete this VO2 max reading? This only removes it from this phone.')) {
-        state.vo2.splice(i, 1); save(); render(); toast('Reading deleted.', 'ok');
-      }
       return;
     }
     if (t.dataset.delActivity != null) {
