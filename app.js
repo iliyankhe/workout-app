@@ -591,21 +591,26 @@
     return list.map((id) => '<option value="' + esc(id) + '"' + (id === selected ? ' selected' : '') + '>' + esc(exName(id)) + '</option>').join('');
   }
 
-  // Strength workouts only: each saved session counts once. Stretching and other activities are left out.
+  // Every session that counts as exercise: saved strength workouts plus logged activities (squash, biking, and so on).
+  // Daily stretching is not included.
   function workoutSummaryHTML() {
     const today = todayISO();
     const thisMon = mondayOf(today);
+    const sessions = [
+      ...state.logs.filter((l) => l.date).map((l) => ({ date: l.date, kind: 'Strength' })),
+      ...(state.activities || []).filter((a) => a.date).map((a) => ({ date: a.date, kind: a.name || 'Activity' })),
+    ];
+    if (!sessions.length) return '<h2>Workouts</h2><div class="card"><p class="muted">Your workouts and activities (squash, biking) will show here, one bar per week.</p></div>';
     const weeks = [];
     for (let back = 7; back >= 0; back--) weeks.push(addDaysISO(thisMon, -7 * back));
-    const counts = weeks.map((w) => state.logs.filter((l) => l.date && mondayOf(l.date) === w).length);
-    const total = state.logs.length;
-    if (!total) return '<h2>Workouts</h2><div class="card"><p class="muted">Your saved workouts will show here, one bar per week.</p></div>';
+    const counts = weeks.map((w) => sessions.filter((x) => mondayOf(x.date) === w).length);
     const max = Math.max(1, ...counts);
-    const last4 = counts.slice(-4);
-    const last4Total = last4.reduce((a, b) => a + b, 0);
-    const lastDate = state.logs.map((l) => l.date).sort().pop();
+    const last4Total = counts.slice(-4).reduce((x, y) => x + y, 0);
+    const lastDate = sessions.map((x) => x.date).sort().pop();
     const daysSince = Math.round((new Date(today + 'T12:00:00') - new Date(lastDate + 'T12:00:00')) / 86400000);
-    // Weeks in a row with at least one workout, counting back from this week (or last week if this week has none yet).
+    const strength = state.logs.filter((l) => l.date).length;
+    const other = sessions.length - strength;
+    // Weeks in a row with at least one session, counting back from this week (or last week if this week has none yet).
     let streak = 0;
     for (let i = counts.length - 1; i >= 0; i--) {
       if (counts[i] > 0) streak++;
@@ -617,12 +622,12 @@
       '<td style="width:55%"><div class="barwrap"><div class="bar" style="width:' + Math.round((counts[i] / max) * 100) + '%"></div></div></td></tr>').join('');
     return '<h2>Workouts</h2><div class="card">' +
       '<table><tbody>' +
-      '<tr><td>Total workouts</td><td style="text-align:right"><strong>' + total + '</strong></td></tr>' +
+      '<tr><td>Total sessions</td><td style="text-align:right"><strong>' + sessions.length + '</strong> (' + strength + ' strength, ' + other + ' other)</td></tr>' +
       '<tr><td>Last 4 weeks</td><td style="text-align:right"><strong>' + last4Total + '</strong> (' + (last4Total / 4).toFixed(1) + ' a week)</td></tr>' +
-      '<tr><td>Last workout</td><td style="text-align:right">' + esc(lastDate) + (daysSince <= 0 ? (daysSince === 0 ? ' (today)' : '') : ' (' + daysSince + ' days ago)') + '</td></tr>' +
+      '<tr><td>Last session</td><td style="text-align:right">' + esc(lastDate) + (daysSince === 0 ? ' (today)' : (daysSince > 0 ? ' (' + daysSince + ' days ago)' : '')) + '</td></tr>' +
       '<tr><td>Weeks in a row</td><td style="text-align:right">' + streak + '</td></tr>' +
       '</tbody></table>' +
-      '<p class="muted" style="font-size:12px;margin:12px 0 4px">Workouts per week, last 8 weeks</p>' +
+      '<p class="muted" style="font-size:12px;margin:12px 0 4px">Sessions per week, last 8 weeks</p>' +
       '<table><tbody>' + rows + '</tbody></table>' +
       '</div>';
   }
@@ -880,7 +885,7 @@
 
   // Import & backup --------------------------------------------------------
   // Shown on the Import tab so you can tell which version of the app your phone has loaded.
-  const APP_VERSION = 'v1.61';
+  const APP_VERSION = 'v1.62';
 
   const PROMPT = [
     'Plan my week using this exact JSON format, and output only the JSON.',
