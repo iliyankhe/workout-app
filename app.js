@@ -434,11 +434,6 @@
     return exercises.concat(virtual);
   }
   function activitySection() {
-    const list = (state.activities || []).map((a, i) => ({ a, i })).sort((x, y) => (y.a.date || '').localeCompare(x.a.date || '')).slice(0, 10);
-    const rows = list.map(({ a, i }) =>
-      '<div class="row" style="justify-content:space-between;align-items:center;margin-top:8px">' +
-      '<span>' + esc(a.date) + ' · ' + esc(a.name) + ' · ' + esc(a.minutes) + ' min · ' + esc(intensityOf(a)) + (a.notes ? ' · ' + esc(a.notes) : '') + '</span>' +
-      '<button class="bad" style="color:var(--bad)" data-del-activity="' + i + '">Delete</button></div>').join('');
     return '<h2>Other activity</h2><div class="card">' +
       '<label>Activity</label><input id="act-name" list="act-ideas" placeholder="e.g. Squash" maxlength="99">' +
       '<datalist id="act-ideas">' + ACTIVITY_IDEAS.map((n) => '<option value="' + esc(n) + '">').join('') + '</datalist>' +
@@ -447,7 +442,6 @@
       '<label>How hard</label><select id="act-intensity"><option value="easy">Easy</option><option value="moderate" selected>Moderate</option><option value="hard">Hard</option></select>' +
       '<label>Notes (optional)</label><input id="act-notes" placeholder="e.g. 3 games" maxlength="499">' +
       '<div class="row" style="margin-top:8px"><button class="primary" id="save-activity">Save activity</button></div>' +
-      (rows ? '<p class="muted" style="margin-top:12px">Recent</p>' + rows : '') +
       '</div>';
   }
 
@@ -940,7 +934,7 @@
 
   // Import & backup --------------------------------------------------------
   // Shown on the Import tab so you can tell which version of the app your phone has loaded.
-  const APP_VERSION = 'v1.66';
+  const APP_VERSION = 'v1.67';
 
   const PROMPT = [
     'Plan my week using this exact JSON format, and output only the JSON.',
@@ -954,19 +948,24 @@
     '{"type":"meal_plan","version":1,"days":[{"date":"2026-11-25","meals":[{"name":"Oatmeal","servings":1,"ingredients":[{"name":"rolled oats","amount_g":80}]}]}]}',
   ].join('\n');
 
-  // Lists each saved workout with its own Delete button (newest first).
+  // Lists saved workouts and other activities together, each with its own Delete button (newest first).
   function savedLogsHTML() {
-    if (!state.logs.length) return '<h2>Saved workouts</h2><div class="card"><p class="muted">No saved workouts yet.</p></div>';
-    const rows = state.logs
-      .map((l, i) => ({ l, i }))
-      .sort((a, b) => (b.l.date || '').localeCompare(a.l.date || ''))
-      .map(({ l, i }) => {
+    const acts = state.activities || [];
+    if (!state.logs.length && !acts.length) return '<h2>Saved workouts</h2><div class="card"><p class="muted">No saved workouts yet.</p></div>';
+    const items = [
+      ...state.logs.map((l, i) => {
         const sets = (l.entries || []).reduce((n, e) => n + (e.sets || []).filter((x) => x.reps > 0).length, 0);
-        return '<div class="row" style="justify-content:space-between;align-items:center;margin-top:8px">' +
-          '<span>' + esc(l.date) + ' · ' + esc(l.day) + ' · ' + sets + ' sets</span>' +
-          '<button class="bad" style="color:var(--bad)" data-del-log="' + i + '">Delete</button></div>';
-      }).join('');
-    return '<h2>Saved workouts</h2><div class="card"><p class="muted">Delete one workout at a time.</p>' + rows + '</div>';
+        return { date: l.date || '', html: '<span>' + esc(l.date) + ' · ' + esc(l.day) + ' · ' + sets + ' sets</span>', del: 'data-del-log="' + i + '"' };
+      }),
+      ...acts.map((a, i) => ({
+        date: a.date || '',
+        html: '<span>' + esc(a.date) + ' · ' + esc(a.name) + ' · ' + esc(a.minutes) + ' min · ' + esc(intensityOf(a)) + (a.notes ? ' · ' + esc(a.notes) : '') + '</span>',
+        del: 'data-del-activity="' + i + '"',
+      })),
+    ].sort((x, y) => y.date.localeCompare(x.date));
+    const rows = items.map((x) => '<div class="row" style="justify-content:space-between;align-items:center;margin-top:8px">' +
+      x.html + '<button class="bad" style="color:var(--bad)" ' + x.del + '>Delete</button></div>').join('');
+    return '<h2>Saved workouts</h2><div class="card"><p class="muted">Delete one entry at a time. Activities show their minutes and how hard they were.</p>' + rows + '</div>';
   }
 
   function renderData() {
