@@ -642,50 +642,72 @@
       return '<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;min-width:0">' +
         '<div style="font-size:11px;color:var(--muted);margin-bottom:3px;white-space:nowrap">' + x.value + '</div>' +
         '<div style="width:70%;height:' + h + 'px;min-height:' + (x.value > 0 ? 2 : 0) + 'px;background:' + color + ';border-radius:4px 4px 0 0"></div>' +
-        '<div style="font-size:11px;color:var(--muted);margin-top:4px;white-space:nowrap">' + esc(x.label) + '</div>' +
+        '<div style="font-size:11px;line-height:1.2;color:var(--muted);margin-top:4px;white-space:nowrap">' + x.label + '</div>' +
         '</div>';
     }).join('');
     return '<div style="display:flex;align-items:flex-end;gap:4px;height:140px;border-bottom:1px solid var(--line);padding-top:4px">' + cols + '</div>';
   }
-  // Per week (Monday to Sunday): cardio load and muscular sets, each in its own chart.
+  // Cardio load and muscular sets in their own charts. The Day view shows the last 14 days; the Week view shows the last 8 weeks (Monday to Sunday).
   function weeklyLoadHTML() {
     const today = todayISO();
     const thisMon = mondayOf(today);
-    const weeks = [];
-    for (let back = 7; back >= 0; back--) weeks.push(addDaysISO(thisMon, -7 * back));
     const logs = bodyLogs();
     const exs = bodyExercises();
     const acts = state.activities || [];
+    const view = state.loadView === 'week' ? 'week' : 'day';
     const fmt = (d) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-    const rowsData = weeks.map((mon) => {
-      const sun = addDaysISO(mon, 6);
-      const inWeek = acts.filter((a) => a.date >= mon && a.date <= sun && CARDIO_ACTIVITIES.has(activityKey(a.name)));
-      const minutes = inWeek.reduce((sum, a) => sum + (Number(a.minutes) || 0), 0);
-      const load = inWeek.reduce((sum, a) => sum + (Number(a.minutes) || 0) * INTENSITY[intensityOf(a)], 0);
-      const region = L.weeklyLoad(logs, exs, sun, 7);
+    const cardioOn = (a, from, to) => a.date >= from && a.date <= to && CARDIO_ACTIVITIES.has(activityKey(a.name));
+    const measure = (from, to) => {
+      const inRange = acts.filter((a) => cardioOn(a, from, to));
+      const minutes = inRange.reduce((sum, a) => sum + (Number(a.minutes) || 0), 0);
+      const load = inRange.reduce((sum, a) => sum + (Number(a.minutes) || 0) * INTENSITY[intensityOf(a)], 0);
+      const region = L.weeklyLoad(logs, exs, to, to === from ? 1 : 7);
       const sets = Math.round(Object.values(region).reduce((x, y) => x + y, 0));
-      return { mon, sun, minutes: Math.round(minutes), load: Math.round(load), sets, region, label: fmt(mon) };
-    });
-    const cur = rowsData[rowsData.length - 1];
-    const muscles = Object.entries(cur.region).filter(([, v]) => v > 0).sort((x, y) => y[1] - x[1]);
+      return { minutes: Math.round(minutes), load: Math.round(load), sets, region };
+    };
+    let items;
+    if (view === 'day') {
+      items = [];
+      for (let back = 13; back >= 0; back--) {
+        const d = addDaysISO(today, -back);
+        const dt = new Date(d + 'T12:00:00');
+        const label = esc(dt.toLocaleDateString('en-US', { weekday: 'narrow' })) + '<br>' + dt.getDate();
+        items.push({ key: d, label, ...measure(d, d) });
+      }
+    } else {
+      items = [];
+      for (let back = 7; back >= 0; back--) {
+        const mon = addDaysISO(thisMon, -7 * back);
+        items.push({ key: mon, label: esc(fmt(mon)), ...measure(mon, addDaysISO(mon, 6)) });
+      }
+    }
+    const cur = view === 'day' ? measure(today, today) : items[items.length - 1];
+    const curRegion = view === 'day' ? measure(addDaysISO(today, -6), today) : cur;
+    const muscles = Object.entries(curRegion.region).filter(([, v]) => v > 0).sort((x, y) => y[1] - x[1]);
     const mTop = Math.max(1, ...muscles.map(([, v]) => v));
     const muscleRows = muscles.length
       ? muscles.map(([k, v]) => '<tr><td>' + esc(REGION_NAMES[k] || k) + '</td><td style="width:60%">' +
           '<div class="barwrap"><div class="bar" style="width:' + Math.round((v / mTop) * 100) + '%"></div></div></td>' +
           '<td style="text-align:right">' + (Math.round(v * 10) / 10) + '</td></tr>').join('')
       : '';
-    const cardioChart = columnChartHTML(rowsData.map((r) => ({ label: r.label, value: r.load })), 'var(--accent)');
-    const muscleChart = columnChartHTML(rowsData.map((r) => ({ label: r.label, value: r.sets })), 'var(--warn)');
-    return '<h2>Cardio load</h2><div class="card">' +
-      '<p style="margin:0 0 4px"><strong>This week (' + esc(fmt(cur.mon)) + '–' + esc(fmt(cur.sun)) + ')</strong>: ' + cur.minutes + ' minutes, load ' + cur.load + '</p>' +
-      '<p class="muted" style="font-size:12px;margin:0 0 10px">Load is minutes times intensity: easy 1, moderate 2, hard 3. Cardio is squash, biking, running, swimming, basketball, walking, hiking and tennis.</p>' +
+    const toggle = '<div class="row" style="margin:12px 0 4px">' +
+      '<button class="chip' + (view === 'day' ? ' on' : '') + '" data-load-view="day">Last 14 days</button>' +
+      '<button class="chip' + (view === 'week' ? ' on' : '') + '" data-load-view="week">Last 8 weeks</button></div>';
+    const period = view === 'day' ? 'Each column is one day, ending today.' : 'Each column is one Monday-to-Sunday week, ending this week.';
+    const cardioChart = columnChartHTML(items.map((x) => ({ label: x.label, value: x.load })), 'var(--accent)');
+    const muscleChart = columnChartHTML(items.map((x) => ({ label: x.label, value: x.sets })), 'var(--warn)');
+    const periodLabel = view === 'day' ? 'Today' : 'This week (' + esc(fmt(thisMon)) + '–' + esc(fmt(addDaysISO(thisMon, 6))) + ')';
+    return toggle +
+      '<h2>Cardio load</h2><div class="card">' +
+      '<p style="margin:0 0 4px"><strong>' + periodLabel + '</strong>: ' + cur.minutes + ' minutes, load ' + cur.load + '</p>' +
+      '<p class="muted" style="font-size:12px;margin:0 0 10px">' + period + ' Load is minutes times intensity: easy 1, moderate 2, hard 3. Cardio is squash, biking, running, swimming, basketball, walking, hiking and tennis.</p>' +
       cardioChart +
       '</div>' +
       '<h2>Muscular load</h2><div class="card">' +
-      '<p style="margin:0 0 4px"><strong>This week</strong>: ' + cur.sets + ' sets</p>' +
-      '<p class="muted" style="font-size:12px;margin:0 0 10px">Sets per week from lifts and activities. A secondary muscle counts half.</p>' +
+      '<p style="margin:0 0 4px"><strong>' + periodLabel + '</strong>: ' + cur.sets + ' sets</p>' +
+      '<p class="muted" style="font-size:12px;margin:0 0 10px">' + period + ' Sets from lifts and activities. A secondary muscle counts half.</p>' +
       muscleChart +
-      (muscleRows ? '<p class="muted" style="font-size:12px;margin:14px 0 4px">Muscles this week (sets). Full bar = ' + (Math.round(mTop * 10) / 10) + '.</p>' +
+      (muscleRows ? '<p class="muted" style="font-size:12px;margin:14px 0 4px">Muscles in the last 7 days (sets). Full bar = ' + (Math.round(mTop * 10) / 10) + '.</p>' +
         '<table><tbody>' + muscleRows + '</tbody></table>' : '') +
       '</div>';
   }
@@ -942,7 +964,7 @@
 
   // Import & backup --------------------------------------------------------
   // Shown on the Import tab so you can tell which version of the app your phone has loaded.
-  const APP_VERSION = 'v1.71';
+  const APP_VERSION = 'v1.72';
 
   const PROMPT = [
     'Plan my week using this exact JSON format, and output only the JSON.',
@@ -1155,6 +1177,7 @@
       save(); render(); return;
     }
     if (t.dataset.stretchDay) { state.stretchDay = t.dataset.stretchDay; render(); return; }
+    if (t.dataset.loadView) { state.loadView = t.dataset.loadView; save(); render(); return; }
     if (t.dataset.dailyCount) {
       const id = t.dataset.dailyCount;
       state.stretchSets = state.stretchSets || {};
