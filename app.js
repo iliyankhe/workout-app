@@ -647,6 +647,35 @@
     }).join('');
     return '<div style="display:flex;align-items:flex-end;gap:4px;height:140px;border-bottom:1px solid var(--line);padding-top:4px">' + cols + '</div>';
   }
+  // The 11 muscle groups to hit every week (as in the "every muscle group" guide). Lifts and activities both count; a group counts once it has at least one set.
+  const COVERAGE_GROUPS = [['shoulders', 'Shoulders'], ['chest', 'Chest'], ['back', 'Back'], ['biceps', 'Biceps'], ['triceps', 'Triceps'], ['forearms', 'Forearms'], ['abs', 'Abs'], ['glutes', 'Glutes'], ['quads', 'Quads'], ['hamstrings', 'Hamstrings'], ['calves', 'Calves']];
+  // Weekly coverage: which of the 11 groups are hit this week (Monday to Sunday), and how many of the last 8 weeks hit all 11.
+  function coverageHTML() {
+    const today = todayISO();
+    const mon = mondayOf(today);
+    const sun = addDaysISO(mon, 6);
+    const logs = bodyLogs();
+    const exs = bodyExercises();
+    const hit = (region) => COVERAGE_GROUPS.filter(([k]) => (region[k] || 0) > 0);
+    const now = hit(L.weeklyLoad(logs, exs, sun, 7));
+    const missing = COVERAGE_GROUPS.filter(([k]) => !(now.some(([n]) => n === k)));
+    let fullWeeks = 0;
+    for (let back = 7; back >= 0; back--) {
+      const end = addDaysISO(mon, -7 * back + 6);
+      if (hit(L.weeklyLoad(logs, exs, end, 7)).length === COVERAGE_GROUPS.length) fullWeeks++;
+    }
+    const pills = COVERAGE_GROUPS.map(([k, label]) => {
+      const ok = now.some(([n]) => n === k);
+      return '<span style="display:inline-block;margin:0 6px 6px 0;padding:4px 10px;border-radius:999px;font-size:13px;border:1px solid ' + (ok ? 'var(--accent)' : 'var(--line)') + ';color:' + (ok ? 'var(--accent)' : 'var(--muted)') + '">' + (ok ? '✓ ' : '') + esc(label) + '</span>';
+    }).join('');
+    return '<h2>Weekly coverage</h2><div class="card">' +
+      '<p style="margin:0 0 6px"><strong>This week: ' + now.length + ' of ' + COVERAGE_GROUPS.length + ' muscle groups</strong></p>' +
+      '<div style="margin-bottom:8px">' + pills + '</div>' +
+      (missing.length ? '<p class="muted" style="font-size:13px;margin:0 0 6px">Still to hit this week: ' + esc(missing.map(([, l]) => l).join(', ')) + '.</p>' : '<p class="good" style="font-size:13px;margin:0 0 6px">All 11 hit this week.</p>') +
+      '<p class="muted" style="font-size:12px;margin:0">Weeks in the last 8 that hit all 11: ' + fullWeeks + ' of 8. Lifts and activities both count.</p>' +
+      '</div>';
+  }
+
   // Cardio load and muscular sets in their own charts. The Day view shows the last 14 days; the Week view shows the last 8 weeks (Monday to Sunday).
   function weeklyLoadHTML() {
     const today = todayISO();
@@ -713,7 +742,7 @@
   }
 
   function renderProgress() {
-    const summary = workoutSummaryHTML() + weeklyLoadHTML();
+    const summary = workoutSummaryHTML() + coverageHTML() + weeklyLoadHTML();
     const ids = [...new Set(state.logs.flatMap((l) => l.entries.map((e) => e.exercise_id)))];
     if (!ids.length) {
       view.innerHTML = summary + '<div class="card"><h3>No workouts logged yet</h3><p class="muted">Save a workout on the Workout tab and it will show up here.</p></div>';
@@ -964,7 +993,7 @@
 
   // Import & backup --------------------------------------------------------
   // Shown on the Import tab so you can tell which version of the app your phone has loaded.
-  const APP_VERSION = 'v1.72';
+  const APP_VERSION = 'v1.73';
 
   const PROMPT = [
     'Plan my week using this exact JSON format, and output only the JSON.',
