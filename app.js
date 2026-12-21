@@ -1105,7 +1105,7 @@
 
   // Import & backup --------------------------------------------------------
   // Shown on the Import tab so you can tell which version of the app your phone has loaded.
-  const APP_VERSION = 'v1.80';
+  const APP_VERSION = 'v1.81';
 
   const PROMPT = [
     'Plan my week using this exact JSON format, and output only the JSON.',
@@ -1611,8 +1611,12 @@
     const current = rows.filter((x) => startOf(x) <= today && weekEnd(x) >= today)
       .sort((a, b) => startOf(b).localeCompare(startOf(a)) || b.created_at.localeCompare(a.created_at))[0]
       || rows.filter((x) => startOf(x) > today).sort((a, b) => startOf(a).localeCompare(startOf(b)))[0];
-    if (!current || current.id === state.autoMealId) return;
+    if (!current) return;
+    // Reload when the plan is new, or when the same saved plan was edited.
+    const stamp = JSON.stringify(current.plan);
+    if (current.id === state.autoMealId && stamp === state.autoMealStamp) return;
     state.autoMealId = current.id;
+    state.autoMealStamp = stamp;
     state.mealPlan = current.plan;
     save();
     render();
