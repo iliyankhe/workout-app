@@ -470,6 +470,40 @@
       '</select>';
   }
 
+  // Meals: a card per meal (plain colored cards for now), grouped by day. Tapping a card opens its macros, ingredients and steps.
+  let openMeal = null;
+  const MEAL_COLORS = { Breakfast: '#f59e0b', Lunch: '#10b981', Dinner: '#3b82f6', Snack: '#a855f7' };
+  function mealTypes(meals) {
+    const out = new Map();
+    meals.forEach((m) => { if (/bagel|paratha|breakfast/i.test(m.name)) out.set(m, 'Breakfast'); else if (/shake|snack|toast|pinwheel|bites/i.test(m.name)) out.set(m, 'Snack'); });
+    const rest = meals.filter((m) => !out.has(m));
+    rest.forEach((m, i) => out.set(m, i === rest.length - 1 ? 'Dinner' : 'Lunch'));
+    return out;
+  }
+  function mealDetailHTML(d, m) {
+    const t = L.nutritionTotals(m.ingredients || []);
+    const key = d.date + '|' + m.name;
+    const tile = (label, value) => '<div style="flex:1;text-align:center;background:#f5f5f5;border-radius:10px;padding:8px 4px"><div style="font-size:18px;font-weight:700">' + value + '</div><div class="muted" style="font-size:11px">' + label + '</div></div>';
+    const dayName = d.date ? new Date(d.date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long' }) : '';
+    let h = '<div class="row spread"><button class="small" data-meal-close="1">Back</button><span class="muted" style="font-size:13px">' + esc(dayName) + '</span></div>';
+    h += '<h2>' + esc(m.name) + '</h2>';
+    h += '<div class="card"><div style="display:flex;gap:6px">' + tile('kcal', t.kcal) + tile('protein g', t.protein_g) + tile('carbs g', t.carbs_g) + tile('fat g', t.fat_g) + tile('fiber g', t.fiber_g) + '</div>' +
+      '<label class="check" style="padding:10px 0 0"><input type="checkbox" data-eat="' + esc(key) + '" ' + (weekEaten[key] ? 'checked' : '') + '> I ate this</label></div>';
+    h += '<div class="card"><h3>Ingredients</h3>';
+    (m.ingredients || []).forEach((ing) => {
+      const conv = L.convertGrams(Number(ing.amount_g), ing.name, mealUnit);
+      const amount = conv ? L.formatAmount(conv) : Math.round(ing.amount_g) + ' g (no ' + mealUnit + ' conversion for this item)';
+      const kc = (ing.kcal !== undefined ? ing.kcal + ' kcal' : 'kcal not set') + (ing.fiber_g !== undefined ? ' · ' + ing.fiber_g + ' g fiber' : '');
+      h += '<div class="check" style="padding:6px 0"><span>' + esc(ing.name) + '</span><span class="muted" style="margin-left:auto;text-align:right">' + esc(amount) + '<br><span style="font-size:12px">' + esc(kc) + '</span></span></div>';
+    });
+    h += '</div>';
+    if (m.steps && m.steps.length) {
+      h += '<div class="card"><h3>How to cook it</h3>' + (m.time_min ? '<p class="muted" style="margin:0 0 8px">About ' + esc(m.time_min) + ' min</p>' : '') +
+        '<ol style="padding-left:20px;margin:0">' + m.steps.map((x) => '<li style="margin-bottom:8px">' + esc(x) + '</li>').join('') + '</ol></div>';
+    }
+    return h;
+  }
+
   function renderMeals() {
     const plan = state.mealPlan;
     if (plan && plan.starts && weekLogsFor !== plan.starts) loadWeekLogs();
@@ -479,36 +513,39 @@
       view.innerHTML = html;
       return;
     }
-    const fmtDay = (iso) => new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
-    const FIBER_GOAL = 30;
-    const totalLine = (t) => t.kcal + ' kcal · P ' + t.protein_g + ' g · C ' + t.carbs_g + ' g · F ' + t.fat_g + ' g' + (t.fiber_n ? ' · Fiber ' + t.fiber_g + ' g' : '') + (t.missing ? ' · some figures missing' : '');
-    plan.days.forEach((d, di) => {
-      const dayT = L.dayNutrition(d);
-      const eatenMeals = (d.meals || []).filter((m) => weekEaten[d.date + '|' + m.name]);
-      const eatenT = L.nutritionTotals(eatenMeals.flatMap((m) => m.ingredients || []));
-      const eatenNote = '<p style="margin:6px 0 0;font-size:13px">Eaten so far: ' + eatenT.kcal + ' of 3,200 kcal' + (eatenMeals.length ? ' · fiber ' + eatenT.fiber_g + ' g' : '') + ' (' + eatenMeals.length + ' of ' + (d.meals || []).length + ' meals ticked)</p>';
-      const fiberNote = dayT.fiber_n ? '<p style="margin:6px 0 0;font-size:13px" class="' + (dayT.fiber_g >= FIBER_GOAL ? 'good' : 'muted') + '">Fiber ' + dayT.fiber_g + ' g of a ' + FIBER_GOAL + ' g goal' + (dayT.fiber_g >= FIBER_GOAL ? '' : ' (' + Math.round(FIBER_GOAL - dayT.fiber_g) + ' g to go)') + '</p>' : '';
-      html += '<h2>' + esc(d.date ? fmtDay(d.date) : 'Day ' + (di + 1)) + '</h2>' +
-        '<div class="card"><p style="margin:0 0 6px"><strong>Day total</strong>: ' + esc(totalLine(dayT)) + '</p>' + fiberNote + eatenNote + '</div>';
-      (d.meals || []).forEach((m) => {
-        const mT = L.nutritionTotals(m.ingredients || []);
-        const eatKey = d.date + '|' + m.name;
-        html += '<div class="card"><h3>' + esc(m.name) + '</h3>' +
-          '<label class="check" style="padding:4px 0"><input type="checkbox" data-eat="' + esc(eatKey) + '" ' + (weekEaten[eatKey] ? 'checked' : '') + '> Eaten</label>' +
-          '<div class="meta muted">' + esc(totalLine(mT)) + (m.servings ? ' · ' + esc(m.servings) + ' serving(s)' : '') + '</div><div style="margin-top:6px">';
-        (m.ingredients || []).forEach((ing) => {
-          const conv = L.convertGrams(Number(ing.amount_g), ing.name, mealUnit);
-          const amount = conv ? L.formatAmount(conv) : Math.round(ing.amount_g) + ' g (no ' + mealUnit + ' conversion for this item)';
-          const kc = (ing.kcal !== undefined ? ing.kcal + ' kcal' : 'kcal not set') + (ing.fiber_g !== undefined ? ' · ' + ing.fiber_g + ' g fiber' : '');
-          html += '<div class="check" style="padding:6px 0"><span>' + esc(ing.name) + '</span><span class="muted" style="margin-left:auto;text-align:right">' + esc(amount) + '<br><span style="font-size:12px">' + esc(kc) + '</span></span></div>';
-        });
-        html += '</div>';
-        if (m.steps && m.steps.length) {
-          html += '<details style="margin-top:10px"><summary><strong>How to cook it</strong>' + (m.time_min ? ' <span class="muted">· about ' + esc(m.time_min) + ' min</span>' : '') + '</summary>' +
-            '<ol style="padding-left:20px;margin:8px 0 0">' + m.steps.map((x) => '<li style="margin-bottom:6px">' + esc(x) + '</li>').join('') + '</ol></details>';
+    if (openMeal) {
+      for (const d of plan.days) {
+        for (const m of d.meals || []) {
+          if (d.date + '|' + m.name === openMeal) { view.innerHTML = html + mealDetailHTML(d, m); return; }
         }
-        html += '</div>';
+      }
+      openMeal = null;
+    }
+    const fmtDay = (iso) => new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
+    html += '<div class="card" data-go-tab="shopping" style="cursor:pointer;background:#ecfdf5;color:#047857;font-weight:600">Pick up your groceries &rsaquo;</div>';
+    plan.days.forEach((d, di) => {
+      const meals = d.meals || [];
+      const dayT = L.dayNutrition(d);
+      const eatenMeals = meals.filter((m) => weekEaten[d.date + '|' + m.name]);
+      const eatenT = L.nutritionTotals(eatenMeals.flatMap((m) => m.ingredients || []));
+      const left = 3200 - eatenT.kcal;
+      html += '<h2>' + esc(d.date ? fmtDay(d.date) : 'Day ' + (di + 1)) + '</h2>' +
+        '<p class="muted" style="margin:0 0 4px">Day ' + (di + 1) + ' of ' + plan.days.length + ' · ' + eatenT.kcal + ' of 3,200 kcal eaten · ' + (left >= 0 ? left + ' remaining' : Math.abs(left) + ' over') + '</p>' +
+        '<p class="muted" style="margin:0 0 10px;font-size:13px">Planned ' + dayT.kcal + ' kcal' + (dayT.fiber_n ? ' · fiber ' + dayT.fiber_g + ' g of a 30 g goal' : '') + '</p>';
+      const types = mealTypes(meals);
+      html += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px">';
+      meals.forEach((m) => {
+        const key = d.date + '|' + m.name;
+        const type = types.get(m) || 'Meal';
+        const color = MEAL_COLORS[type] || '#64748b';
+        const mT = L.nutritionTotals(m.ingredients || []);
+        html += '<div data-meal-open="' + esc(key) + '" style="cursor:pointer;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.12)">' +
+          '<div style="background:' + color + ';color:#fff;padding:10px 12px;font-size:12px;font-weight:700;letter-spacing:.4px">' + esc(type.toUpperCase()) + ' · ' + mT.kcal + ' kcal</div>' +
+          '<div style="padding:10px 12px"><div style="font-weight:600;line-height:1.25">' + esc(m.name) + '</div>' +
+          '<div class="muted" style="font-size:12px;margin-top:4px">' + (m.time_min ? 'About ' + esc(m.time_min) + ' min' : '') + (mT.fiber_n ? (m.time_min ? ' · ' : '') + 'fiber ' + mT.fiber_g + ' g' : '') + '</div>' +
+          '<label class="check" style="padding:6px 0 0;font-size:13px"><input type="checkbox" data-eat="' + esc(key) + '" ' + (weekEaten[key] ? 'checked' : '') + '> Eaten</label></div></div>';
       });
+      html += '</div>';
     });
     view.innerHTML = html;
   }
@@ -1063,7 +1100,7 @@
 
   // Import & backup --------------------------------------------------------
   // Shown on the Import tab so you can tell which version of the app your phone has loaded.
-  const APP_VERSION = 'v1.77';
+  const APP_VERSION = 'v1.78';
 
   const PROMPT = [
     'Plan my week using this exact JSON format, and output only the JSON.',
@@ -1174,6 +1211,10 @@
 
   view.addEventListener('click', (ev) => {
     const t = ev.target;
+    if (t.dataset && t.dataset.goTab) { setTab(t.dataset.goTab); return; }
+    if (t.dataset && t.dataset.mealClose) { openMeal = null; render(); return; }
+    const mealCard = t.closest ? t.closest('[data-meal-open]') : null;
+    if (mealCard && t.tagName !== 'INPUT' && t.tagName !== 'LABEL') { openMeal = mealCard.dataset.mealOpen; render(); window.scrollTo(0, 0); return; }
     if (t.id === 'save-session') { saveSession(Number(t.dataset.day)); return; }
     if (t.id === 'save-activity') {
       const name = (document.getElementById('act-name').value || '').trim();
