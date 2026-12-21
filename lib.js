@@ -210,6 +210,34 @@
       });
     });
 
+    // One dinner a day. A dinner cooked for two ("servings": 2) can give its second serving to the day two days
+    // later ("leftover_on"); on that day the leftover is the dinner. Dinners never repeat on days in a row.
+    const SLOTS = ['breakfast', 'lunch', 'dinner', 'snack'];
+    const dinnersEaten = obj.days.map(() => []);
+    obj.days.forEach((d, di) => {
+      const label = 'Day ' + (di + 1) + (d.date ? ' (' + d.date + ')' : '');
+      (d.meals || []).forEach((m) => {
+        const who = label + ', ' + (m.name || 'meal') + ': ';
+        if (m.slot !== undefined && !SLOTS.includes(m.slot)) errors.push(who + '"slot" must be breakfast, lunch, dinner or snack.');
+        if (m.servings !== undefined && !(Number.isInteger(Number(m.servings)) && Number(m.servings) >= 1 && Number(m.servings) <= 6)) errors.push(who + '"servings" must be a whole number from 1 to 6.');
+        if (m.slot === 'dinner' && m.name) dinnersEaten[di].push(m.name);
+        if (m.leftover_on !== undefined) {
+          const want = d.date ? shiftISO(d.date, 2) : null;
+          const at = obj.days.findIndex((x) => x.date === String(m.leftover_on));
+          if (m.slot !== 'dinner') errors.push(who + '"leftover_on" is only for dinners.');
+          else if (Number(m.servings) !== 2) errors.push(who + '"leftover_on" needs "servings": 2.');
+          else if (!want || String(m.leftover_on) !== want) errors.push(who + '"leftover_on" must be two days after this day (' + (want || 'no date') + ').');
+          else if (at < 0) errors.push(who + '"leftover_on" must be a day in this plan.');
+          else dinnersEaten[at].push(m.name);
+        }
+      });
+    });
+    dinnersEaten.forEach((names, di) => {
+      const label = 'Day ' + (di + 1) + (obj.days[di].date ? ' (' + obj.days[di].date + ')' : '');
+      if (names.length > 1) errors.push(label + ': one dinner a day. This day has ' + names.length + ' (a leftover counts as the dinner).');
+      if (di > 0) dinnersEaten[di - 1].forEach((n) => { if (names.includes(n)) errors.push(label + ': "' + n + '" is also the dinner the day before. Dinners cannot repeat on days in a row.'); });
+    });
+
     return { ok: errors.length === 0, errors, warnings, plan: errors.length ? null : { type: 'meal_plan', starts: obj.starts || null, days: obj.days } };
   }
 
@@ -233,6 +261,39 @@
   function dayNutrition(day) {
     const ings = [];
     for (const m of day.meals || []) ings.push(...(m.ingredients || []));
+    return nutritionTotals(ings);
+  }
+  // Second servings: a dinner cooked for two shows again on its leftover day, as that day's dinner.
+  // The copy has leftover: true and cookedOn. Ingredients stay for the whole batch; the *Serving functions divide by servings.
+  function expandedDays(plan) {
+    const days = (plan && plan.days) || [];
+    const extra = new Map();
+    days.forEach((d) => (d.meals || []).forEach((m) => {
+      if (m.leftover_on) {
+        const list = extra.get(String(m.leftover_on)) || [];
+        list.push(Object.assign({}, m, { leftover: true, cookedOn: d.date }));
+        extra.set(String(m.leftover_on), list);
+      }
+    }));
+    return days.map((d) => Object.assign({}, d, { meals: (d.meals || []).concat(extra.get(d.date) || []) }));
+  }
+  // One serving of a meal: each ingredient's amounts divided by the batch size.
+  function servingIngredients(meal) {
+    const n = Math.max(1, Number(meal.servings) || 1);
+    return (meal.ingredients || []).map((ing) => {
+      const out = Object.assign({}, ing);
+      for (const f of NUTRITION_FIELDS.concat(['fiber_g'])) {
+        if (ing[f] !== undefined && ing[f] !== null && ing[f] !== '') out[f] = Number(ing[f]) / n;
+      }
+      return out;
+    });
+  }
+  function servingTotals(meal) {
+    return nutritionTotals(servingIngredients(meal));
+  }
+  function dayServingTotals(day) {
+    const ings = [];
+    for (const m of day.meals || []) ings.push(...servingIngredients(m));
     return nutritionTotals(ings);
   }
 
@@ -532,6 +593,7 @@
     DENSITY_G_PER_CUP, densityFor, convertGrams, formatAmount, normalizeName,
     sectionFor, buildLibraryIndex, resolveExercise,
     validateWorkoutPlan, validateMealPlan, nutritionTotals, dayNutrition,
+    expandedDays, servingIngredients, servingTotals, dayServingTotals,
     PACK_SIZES, packOptions, buildShoppingList, exerciseHistory, compareSessions, cooldownFor, warmupFor, dailyStretchFor, dailyMinutes,
     REGION_OF, weeklyLoad, latestSoreness, autoSoreness, shiftISO, replacementsFor,
   };

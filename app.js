@@ -475,21 +475,26 @@
   const MEAL_COLORS = { Breakfast: '#f59e0b', Lunch: '#10b981', Dinner: '#3b82f6', Snack: '#a855f7' };
   function mealTypes(meals) {
     const out = new Map();
-    meals.forEach((m) => { if (/bagel|paratha|breakfast/i.test(m.name)) out.set(m, 'Breakfast'); else if (/shake|snack|toast|pinwheel|bites/i.test(m.name)) out.set(m, 'Snack'); });
+    meals.forEach((m) => { if (m.slot) out.set(m, m.slot.charAt(0).toUpperCase() + m.slot.slice(1)); });
+    meals.forEach((m) => { if (out.has(m)) return; if (/bagel|paratha|breakfast/i.test(m.name)) out.set(m, 'Breakfast'); else if (/shake|snack|toast|pinwheel|bites/i.test(m.name)) out.set(m, 'Snack'); });
     const rest = meals.filter((m) => !out.has(m));
     rest.forEach((m, i) => out.set(m, i === rest.length - 1 ? 'Dinner' : 'Lunch'));
     return out;
   }
   function mealDetailHTML(d, m) {
-    const t = L.nutritionTotals(m.ingredients || []);
+    const t = L.servingTotals(m);
     const key = d.date + '|' + m.name;
+    const weekdayOf = (iso) => new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long' });
+    const batch = Number(m.servings) > 1;
+    const batchNote = m.leftover ? 'Second serving from ' + weekdayOf(m.cookedOn) + '. Already cooked, nothing to make.' : (batch ? 'Cooked for ' + m.servings + ' servings: eat one now and keep one for ' + weekdayOf(m.leftover_on) + '.' : '');
     const tile = (label, value) => '<div style="flex:1;text-align:center;background:#ffffff;color:#111827;border:1px solid #d1d5db;border-radius:10px;padding:8px 4px"><div style="font-size:18px;font-weight:700;color:#111827">' + value + '</div><div style="font-size:11px;color:#374151">' + label + '</div></div>';
     const dayName = d.date ? new Date(d.date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long' }) : '';
     let h = '<div class="row spread"><button class="small" data-meal-close="1">Back</button><span class="muted" style="font-size:13px">' + esc(dayName) + '</span></div>';
-    h += '<h2>' + esc(m.name) + '</h2>';
+    h += '<h2>' + esc(m.name) + (m.leftover ? ' (2nd serving)' : '') + '</h2>';
+    if (batchNote) h += '<p class="muted" style="margin:0 0 8px">' + esc(batchNote) + ' Macros are per serving.</p>';
     h += '<div class="card"><div style="display:flex;gap:6px">' + tile('kcal', t.kcal) + tile('protein g', t.protein_g) + tile('carbs g', t.carbs_g) + tile('fat g', t.fat_g) + tile('fiber g', t.fiber_g) + '</div>' +
       '<label class="check" style="padding:10px 0 0"><input type="checkbox" data-eat="' + esc(key) + '" ' + (weekEaten[key] ? 'checked' : '') + '> I ate this</label></div>';
-    h += '<div class="card"><h3>Ingredients</h3>';
+    h += '<div class="card"><h3>Ingredients' + (batch || m.leftover ? ' (whole batch)' : '') + '</h3>';
     (m.ingredients || []).forEach((ing) => {
       const conv = L.convertGrams(Number(ing.amount_g), ing.name, mealUnit);
       const amount = conv ? L.formatAmount(conv) : Math.round(ing.amount_g) + ' g (no ' + mealUnit + ' conversion for this item)';
@@ -514,7 +519,7 @@
       return;
     }
     if (openMeal) {
-      for (const d of plan.days) {
+      for (const d of L.expandedDays(plan)) {
         for (const m of d.meals || []) {
           if (d.date + '|' + m.name === openMeal) { view.innerHTML = html + mealDetailHTML(d, m); return; }
         }
@@ -523,11 +528,11 @@
     }
     const fmtDay = (iso) => new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
     html += '<div class="card" data-go-tab="shopping" style="cursor:pointer;background:#ecfdf5;color:#047857;font-weight:600">Pick up your groceries &rsaquo;</div>';
-    plan.days.forEach((d, di) => {
+    L.expandedDays(plan).forEach((d, di) => {
       const meals = d.meals || [];
-      const dayT = L.dayNutrition(d);
+      const dayT = L.dayServingTotals(d);
       const eatenMeals = meals.filter((m) => weekEaten[d.date + '|' + m.name]);
-      const eatenT = L.nutritionTotals(eatenMeals.flatMap((m) => m.ingredients || []));
+      const eatenT = L.dayServingTotals({ meals: eatenMeals });
       const left = 3200 - eatenT.kcal;
       html += '<h2>' + esc(d.date ? fmtDay(d.date) : 'Day ' + (di + 1)) + '</h2>' +
         '<p class="muted" style="margin:0 0 4px">Day ' + (di + 1) + ' of ' + plan.days.length + ' · ' + eatenT.kcal + ' of 3,200 kcal eaten · ' + (left >= 0 ? left + ' remaining' : Math.abs(left) + ' over') + '</p>' +
@@ -538,10 +543,10 @@
         const key = d.date + '|' + m.name;
         const type = types.get(m) || 'Meal';
         const color = MEAL_COLORS[type] || '#64748b';
-        const mT = L.nutritionTotals(m.ingredients || []);
+        const mT = L.servingTotals(m);
         html += '<div data-meal-open="' + esc(key) + '" style="cursor:pointer;background:#ffffff;color:#111827;border-radius:12px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.12)">' +
           '<div style="background:' + color + ';color:#fff;padding:10px 12px;font-size:12px;font-weight:700;letter-spacing:.4px">' + esc(type.toUpperCase()) + ' · ' + mT.kcal + ' kcal</div>' +
-          '<div style="padding:10px 12px"><div style="font-weight:600;line-height:1.25;color:#111827">' + esc(m.name) + '</div>' +
+          '<div style="padding:10px 12px"><div style="font-weight:600;line-height:1.25;color:#111827">' + esc(m.name) + (m.leftover ? ' (2nd serving)' : '') + '</div>' +
           '<div style="font-size:12px;margin-top:4px;color:#374151">' + (m.time_min ? 'About ' + esc(m.time_min) + ' min' : '') + (mT.fiber_n ? (m.time_min ? ' · ' : '') + 'fiber ' + mT.fiber_g + ' g' : '') + '</div>' +
           '<label style="display:block;padding:6px 0 0;font-size:13px;color:#111827"><input type="checkbox" data-eat="' + esc(key) + '" ' + (weekEaten[key] ? 'checked' : '') + '> Eaten</label></div></div>';
       });
@@ -1100,7 +1105,7 @@
 
   // Import & backup --------------------------------------------------------
   // Shown on the Import tab so you can tell which version of the app your phone has loaded.
-  const APP_VERSION = 'v1.79';
+  const APP_VERSION = 'v1.80';
 
   const PROMPT = [
     'Plan my week using this exact JSON format, and output only the JSON.',
