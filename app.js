@@ -494,7 +494,12 @@
           const kc = ing.kcal !== undefined ? ing.kcal + ' kcal' : 'kcal not set';
           html += '<div class="check" style="padding:6px 0"><span>' + esc(ing.name) + '</span><span class="muted" style="margin-left:auto;text-align:right">' + esc(amount) + '<br><span style="font-size:12px">' + esc(kc) + '</span></span></div>';
         });
-        html += '</div></div>';
+        html += '</div>';
+        if (m.steps && m.steps.length) {
+          html += '<details style="margin-top:10px"><summary><strong>How to cook it</strong>' + (m.time_min ? ' <span class="muted">· about ' + esc(m.time_min) + ' min</span>' : '') + '</summary>' +
+            '<ol style="padding-left:20px;margin:8px 0 0">' + m.steps.map((x) => '<li style="margin-bottom:6px">' + esc(x) + '</li>').join('') + '</ol></details>';
+        }
+        html += '</div>';
       });
     });
     view.innerHTML = html;
@@ -1000,7 +1005,7 @@
 
   // Import & backup --------------------------------------------------------
   // Shown on the Import tab so you can tell which version of the app your phone has loaded.
-  const APP_VERSION = 'v1.74';
+  const APP_VERSION = 'v1.75';
 
   const PROMPT = [
     'Plan my week using this exact JSON format, and output only the JSON.',

@@ -179,6 +179,8 @@
       const label = 'Day ' + (di + 1) + (d.date ? ' (' + d.date + ')' : '');
       (d.meals || []).forEach((m) => {
         if (!m.name) errors.push(label + ': a meal has no name.');
+        if (m.steps !== undefined && (!Array.isArray(m.steps) || m.steps.some((x) => typeof x !== 'string' || !x.trim()))) errors.push(label + ', ' + (m.name || 'meal') + ': "steps" must be a list of text lines.');
+        if (m.time_min !== undefined && !(Number(m.time_min) > 0)) errors.push(label + ', ' + (m.name || 'meal') + ': "time_min" must be a number above 0.');
         (m.ingredients || []).forEach((ing) => {
           if (!ing.name) errors.push(label + ', ' + (m.name || 'meal') + ': an ingredient has no name.');
           const g = Number(ing.amount_g);
