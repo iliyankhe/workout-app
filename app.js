@@ -483,7 +483,7 @@
   function mealDetailHTML(d, m) {
     const t = L.nutritionTotals(m.ingredients || []);
     const key = d.date + '|' + m.name;
-    const tile = (label, value) => '<div style="flex:1;text-align:center;background:#f5f5f5;border-radius:10px;padding:8px 4px"><div style="font-size:18px;font-weight:700">' + value + '</div><div class="muted" style="font-size:11px">' + label + '</div></div>';
+    const tile = (label, value) => '<div style="flex:1;text-align:center;background:#ffffff;color:#111827;border:1px solid #d1d5db;border-radius:10px;padding:8px 4px"><div style="font-size:18px;font-weight:700;color:#111827">' + value + '</div><div style="font-size:11px;color:#374151">' + label + '</div></div>';
     const dayName = d.date ? new Date(d.date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long' }) : '';
     let h = '<div class="row spread"><button class="small" data-meal-close="1">Back</button><span class="muted" style="font-size:13px">' + esc(dayName) + '</span></div>';
     h += '<h2>' + esc(m.name) + '</h2>';
@@ -539,11 +539,11 @@
         const type = types.get(m) || 'Meal';
         const color = MEAL_COLORS[type] || '#64748b';
         const mT = L.nutritionTotals(m.ingredients || []);
-        html += '<div data-meal-open="' + esc(key) + '" style="cursor:pointer;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.12)">' +
+        html += '<div data-meal-open="' + esc(key) + '" style="cursor:pointer;background:#ffffff;color:#111827;border-radius:12px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.12)">' +
           '<div style="background:' + color + ';color:#fff;padding:10px 12px;font-size:12px;font-weight:700;letter-spacing:.4px">' + esc(type.toUpperCase()) + ' · ' + mT.kcal + ' kcal</div>' +
-          '<div style="padding:10px 12px"><div style="font-weight:600;line-height:1.25">' + esc(m.name) + '</div>' +
-          '<div class="muted" style="font-size:12px;margin-top:4px">' + (m.time_min ? 'About ' + esc(m.time_min) + ' min' : '') + (mT.fiber_n ? (m.time_min ? ' · ' : '') + 'fiber ' + mT.fiber_g + ' g' : '') + '</div>' +
-          '<label class="check" style="padding:6px 0 0;font-size:13px"><input type="checkbox" data-eat="' + esc(key) + '" ' + (weekEaten[key] ? 'checked' : '') + '> Eaten</label></div></div>';
+          '<div style="padding:10px 12px"><div style="font-weight:600;line-height:1.25;color:#111827">' + esc(m.name) + '</div>' +
+          '<div style="font-size:12px;margin-top:4px;color:#374151">' + (m.time_min ? 'About ' + esc(m.time_min) + ' min' : '') + (mT.fiber_n ? (m.time_min ? ' · ' : '') + 'fiber ' + mT.fiber_g + ' g' : '') + '</div>' +
+          '<label style="display:block;padding:6px 0 0;font-size:13px;color:#111827"><input type="checkbox" data-eat="' + esc(key) + '" ' + (weekEaten[key] ? 'checked' : '') + '> Eaten</label></div></div>';
       });
       html += '</div>';
     });
@@ -1100,7 +1100,7 @@
 
   // Import & backup --------------------------------------------------------
   // Shown on the Import tab so you can tell which version of the app your phone has loaded.
-  const APP_VERSION = 'v1.78';
+  const APP_VERSION = 'v1.79';
 
   const PROMPT = [
     'Plan my week using this exact JSON format, and output only the JSON.',
