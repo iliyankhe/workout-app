@@ -474,22 +474,29 @@
     const plan = state.mealPlan;
     let html = '<div class="row spread"><span class="muted">Show amounts in</span>' + unitSelect('meal-unit', mealUnit) + '</div>';
     if (!plan) {
-      html += '<div class="card"><h3>No meal plan yet</h3><p class="muted">Plan meals with Claude, then import the JSON in the Import tab.</p></div>';
-    } else {
-      plan.days.forEach((d, di) => {
-        html += '<h2>' + esc(d.date || 'Day ' + (di + 1)) + '</h2>';
-        (d.meals || []).forEach((m) => {
-          html += '<div class="card"><h3>' + esc(m.name) + '</h3>' +
-            (m.servings ? '<div class="meta muted">' + esc(m.servings) + ' serving(s)</div>' : '') + '<div style="margin-top:6px">';
-          (m.ingredients || []).forEach((ing) => {
-            const conv = L.convertGrams(Number(ing.amount_g), ing.name, mealUnit);
-            const amount = conv ? L.formatAmount(conv) : Math.round(ing.amount_g) + ' g (no ' + mealUnit + ' conversion for this item)';
-            html += '<div class="check" style="padding:6px 0"><span>' + esc(ing.name) + '</span><span class="muted" style="margin-left:auto">' + esc(amount) + '</span></div>';
-          });
-          html += '</div></div>';
-        });
-      });
+      html += '<div class="card"><h3>No meal plan yet</h3><p class="muted">Your weekly meal plan shows here once Claude makes it. You can also import one in the Import tab.</p></div>';
+      view.innerHTML = html;
+      return;
     }
+    const fmtDay = (iso) => new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
+    const totalLine = (t) => t.kcal + ' kcal · P ' + t.protein_g + ' g · C ' + t.carbs_g + ' g · F ' + t.fat_g + ' g' + (t.missing ? ' · some figures missing' : '');
+    plan.days.forEach((d, di) => {
+      const dayT = L.dayNutrition(d);
+      html += '<h2>' + esc(d.date ? fmtDay(d.date) : 'Day ' + (di + 1)) + '</h2>' +
+        '<div class="card"><p style="margin:0 0 6px"><strong>Day total</strong>: ' + esc(totalLine(dayT)) + '</p></div>';
+      (d.meals || []).forEach((m) => {
+        const mT = L.nutritionTotals(m.ingredients || []);
+        html += '<div class="card"><h3>' + esc(m.name) + '</h3>' +
+          '<div class="meta muted">' + esc(totalLine(mT)) + (m.servings ? ' · ' + esc(m.servings) + ' serving(s)' : '') + '</div><div style="margin-top:6px">';
+        (m.ingredients || []).forEach((ing) => {
+          const conv = L.convertGrams(Number(ing.amount_g), ing.name, mealUnit);
+          const amount = conv ? L.formatAmount(conv) : Math.round(ing.amount_g) + ' g (no ' + mealUnit + ' conversion for this item)';
+          const kc = ing.kcal !== undefined ? ing.kcal + ' kcal' : 'kcal not set';
+          html += '<div class="check" style="padding:6px 0"><span>' + esc(ing.name) + '</span><span class="muted" style="margin-left:auto;text-align:right">' + esc(amount) + '<br><span style="font-size:12px">' + esc(kc) + '</span></span></div>';
+        });
+        html += '</div></div>';
+      });
+    });
     view.innerHTML = html;
   }
 
@@ -993,7 +1000,7 @@
 
   // Import & backup --------------------------------------------------------
   // Shown on the Import tab so you can tell which version of the app your phone has loaded.
-  const APP_VERSION = 'v1.73';
+  const APP_VERSION = 'v1.74';
 
   const PROMPT = [
     'Plan my week using this exact JSON format, and output only the JSON.',
@@ -1464,6 +1471,27 @@
     if (JSON.stringify([state.planChoices, state.planId, state.workoutPlan]) !== before) render();
   }
 
+  // Loads the meal plan for this week (or the next one) from the account. Imported plans on the phone are replaced only when a new account plan arrives.
+  async function loadLatestMealPlan() {
+    if (!SUPABASE || !index) return;
+    const s = await getSession();
+    if (!s) return;
+    const r = await fetch(SUPABASE.url + '/rest/v1/meal_plans?select=id,plan,starts,created_at&user_id=eq.' + s.user_id + '&order=created_at.desc&limit=20', { headers: authHeaders(s) });
+    if (!r.ok) return;
+    const rows = await r.json();
+    const today = todayISO();
+    const startOf = (x) => x.starts || (x.plan && x.plan.starts) || x.created_at.slice(0, 10);
+    const weekEnd = (x) => addDaysISO(mondayOf(startOf(x)), 6);
+    const current = rows.filter((x) => startOf(x) <= today && weekEnd(x) >= today)
+      .sort((a, b) => startOf(b).localeCompare(startOf(a)) || b.created_at.localeCompare(a.created_at))[0]
+      || rows.filter((x) => startOf(x) > today).sort((a, b) => startOf(a).localeCompare(startOf(b)))[0];
+    if (!current || current.id === state.autoMealId) return;
+    state.autoMealId = current.id;
+    state.mealPlan = current.plan;
+    save();
+    render();
+  }
+
   function choiceOf(x) {
     return { id: x.id, starts: (x.plan && x.plan.starts) || null, plan: x.plan };
   }
@@ -1561,6 +1589,7 @@
     .then((data) => {
       exercises = data;
       index = L.buildLibraryIndex(exercises);
+      loadLatestMealPlan().catch(() => {});
       loadLatestPlan().then(() => schedulePlanSync()).catch(() => schedulePlanSync());
       // First open with no workout plan: load the starter plan once. Plans already on the device are never replaced.
       if (!state.workoutPlan && !state.starterSeen) {

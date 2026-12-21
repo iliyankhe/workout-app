@@ -171,6 +171,7 @@
     const errors = [];
     const warnings = [];
     if (!obj || obj.type !== 'meal_plan') errors.push('Not a meal plan: "type" must be "meal_plan".');
+    if (obj && obj.starts !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(String(obj.starts))) errors.push('"starts" must be a date like 2026-12-28.');
     if (!obj || !Array.isArray(obj.days)) errors.push('"days" must be a list.');
     if (errors.length) return { ok: false, errors, warnings, plan: null };
 
@@ -184,11 +185,34 @@
           if (!(g > 0)) {
             errors.push(label + ', ' + (m.name || 'meal') + ': "' + (ing.name || '?') + '" needs "amount_g" above 0.');
           }
+          for (const f of NUTRITION_FIELDS) {
+            if (ing[f] !== undefined && !(Number(ing[f]) >= 0)) errors.push(label + ', ' + (m.name || 'meal') + ': "' + (ing.name || '?') + '" has a bad "' + f + '".');
+          }
         });
       });
     });
 
-    return { ok: errors.length === 0, errors, warnings, plan: errors.length ? null : { days: obj.days } };
+    return { ok: errors.length === 0, errors, warnings, plan: errors.length ? null : { type: 'meal_plan', starts: obj.starts || null, days: obj.days } };
+  }
+
+  // Nutrition per ingredient is optional. Each field is for the amount in that ingredient line.
+  const NUTRITION_FIELDS = ['kcal', 'protein_g', 'carbs_g', 'fat_g'];
+  // Totals for a meal or a day. A figure missing on any ingredient is counted as unknown, so the total says so.
+  function nutritionTotals(ingredients) {
+    const t = { kcal: 0, protein_g: 0, carbs_g: 0, fat_g: 0, missing: 0 };
+    for (const ing of ingredients || []) {
+      for (const f of NUTRITION_FIELDS) {
+        if (ing[f] === undefined || ing[f] === null || ing[f] === '') { t.missing++; continue; }
+        t[f] += Number(ing[f]) || 0;
+      }
+    }
+    for (const f of NUTRITION_FIELDS) t[f] = Math.round(t[f]);
+    return t;
+  }
+  function dayNutrition(day) {
+    const ings = [];
+    for (const m of day.meals || []) ings.push(...(m.ingredients || []));
+    return nutritionTotals(ings);
   }
 
   // ---- Shopping list -------------------------------------------------------
@@ -486,7 +510,7 @@
     buildFeedback, G_PER_OZ, G_PER_LB, ML_PER_CUP, ML_PER_TBSP, ML_PER_TSP,
     DENSITY_G_PER_CUP, densityFor, convertGrams, formatAmount, normalizeName,
     sectionFor, buildLibraryIndex, resolveExercise,
-    validateWorkoutPlan, validateMealPlan,
+    validateWorkoutPlan, validateMealPlan, nutritionTotals, dayNutrition,
     buildShoppingList, exerciseHistory, compareSessions, cooldownFor, warmupFor, dailyStretchFor, dailyMinutes,
     REGION_OF, weeklyLoad, latestSoreness, autoSoreness, shiftISO, replacementsFor,
   };
