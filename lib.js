@@ -190,6 +190,7 @@
           for (const f of NUTRITION_FIELDS) {
             if (ing[f] !== undefined && !(Number(ing[f]) >= 0)) errors.push(label + ', ' + (m.name || 'meal') + ': "' + (ing.name || '?') + '" has a bad "' + f + '".');
           }
+          if (ing.fiber_g !== undefined && !(Number(ing.fiber_g) >= 0)) errors.push(label + ', ' + (m.name || 'meal') + ': "' + (ing.name || '?') + '" has a bad "fiber_g".');
         });
       });
     });
@@ -200,15 +201,18 @@
   // Nutrition per ingredient is optional. Each field is for the amount in that ingredient line.
   const NUTRITION_FIELDS = ['kcal', 'protein_g', 'carbs_g', 'fat_g'];
   // Totals for a meal or a day. A figure missing on any ingredient is counted as unknown, so the total says so.
+  // Fiber is optional and not counted as missing, so older plans without it still show their other totals.
   function nutritionTotals(ingredients) {
-    const t = { kcal: 0, protein_g: 0, carbs_g: 0, fat_g: 0, missing: 0 };
+    const t = { kcal: 0, protein_g: 0, carbs_g: 0, fat_g: 0, fiber_g: 0, fiber_n: 0, missing: 0 };
     for (const ing of ingredients || []) {
       for (const f of NUTRITION_FIELDS) {
         if (ing[f] === undefined || ing[f] === null || ing[f] === '') { t.missing++; continue; }
         t[f] += Number(ing[f]) || 0;
       }
+      if (ing.fiber_g !== undefined && ing.fiber_g !== null && ing.fiber_g !== '') { t.fiber_g += Number(ing.fiber_g) || 0; t.fiber_n++; }
     }
     for (const f of NUTRITION_FIELDS) t[f] = Math.round(t[f]);
+    t.fiber_g = Math.round(t.fiber_g * 10) / 10;
     return t;
   }
   function dayNutrition(day) {

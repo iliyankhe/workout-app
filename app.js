@@ -479,11 +479,13 @@
       return;
     }
     const fmtDay = (iso) => new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
-    const totalLine = (t) => t.kcal + ' kcal · P ' + t.protein_g + ' g · C ' + t.carbs_g + ' g · F ' + t.fat_g + ' g' + (t.missing ? ' · some figures missing' : '');
+    const FIBER_GOAL = 30;
+    const totalLine = (t) => t.kcal + ' kcal · P ' + t.protein_g + ' g · C ' + t.carbs_g + ' g · F ' + t.fat_g + ' g' + (t.fiber_n ? ' · Fiber ' + t.fiber_g + ' g' : '') + (t.missing ? ' · some figures missing' : '');
     plan.days.forEach((d, di) => {
       const dayT = L.dayNutrition(d);
+      const fiberNote = dayT.fiber_n ? '<p style="margin:6px 0 0;font-size:13px" class="' + (dayT.fiber_g >= FIBER_GOAL ? 'good' : 'muted') + '">Fiber ' + dayT.fiber_g + ' g of a ' + FIBER_GOAL + ' g goal' + (dayT.fiber_g >= FIBER_GOAL ? '' : ' (' + Math.round(FIBER_GOAL - dayT.fiber_g) + ' g to go)') + '</p>' : '';
       html += '<h2>' + esc(d.date ? fmtDay(d.date) : 'Day ' + (di + 1)) + '</h2>' +
-        '<div class="card"><p style="margin:0 0 6px"><strong>Day total</strong>: ' + esc(totalLine(dayT)) + '</p></div>';
+        '<div class="card"><p style="margin:0 0 6px"><strong>Day total</strong>: ' + esc(totalLine(dayT)) + '</p>' + fiberNote + '</div>';
       (d.meals || []).forEach((m) => {
         const mT = L.nutritionTotals(m.ingredients || []);
         html += '<div class="card"><h3>' + esc(m.name) + '</h3>' +
@@ -491,7 +493,7 @@
         (m.ingredients || []).forEach((ing) => {
           const conv = L.convertGrams(Number(ing.amount_g), ing.name, mealUnit);
           const amount = conv ? L.formatAmount(conv) : Math.round(ing.amount_g) + ' g (no ' + mealUnit + ' conversion for this item)';
-          const kc = ing.kcal !== undefined ? ing.kcal + ' kcal' : 'kcal not set';
+          const kc = (ing.kcal !== undefined ? ing.kcal + ' kcal' : 'kcal not set') + (ing.fiber_g !== undefined ? ' · ' + ing.fiber_g + ' g fiber' : '');
           html += '<div class="check" style="padding:6px 0"><span>' + esc(ing.name) + '</span><span class="muted" style="margin-left:auto;text-align:right">' + esc(amount) + '<br><span style="font-size:12px">' + esc(kc) + '</span></span></div>';
         });
         html += '</div>';
@@ -1005,7 +1007,7 @@
 
   // Import & backup --------------------------------------------------------
   // Shown on the Import tab so you can tell which version of the app your phone has loaded.
-  const APP_VERSION = 'v1.75';
+  const APP_VERSION = 'v1.76';
 
   const PROMPT = [
     'Plan my week using this exact JSON format, and output only the JSON.',
