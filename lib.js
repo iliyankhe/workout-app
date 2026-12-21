@@ -57,6 +57,21 @@
     return best ? DENSITY_G_PER_CUP[best] : null;
   }
 
+  // Pack sizes sold at Walmart Canada, from walmart.ca listings (weights are typical; check the label).
+  // Keys are normalized ingredient names. Any item not listed gets only "exact amount" (no leftover).
+  const PACK_SIZES = {
+    'carrots': [{ label: 'Walmart 3 lb bag (1.36 kg)', grams: 1361 }, { label: 'Walmart 2 lb bag (907 g)', grams: 907 }],
+    'carrot': [{ label: 'Walmart 3 lb bag (1.36 kg)', grams: 1361 }, { label: 'Walmart 2 lb bag (907 g)', grams: 907 }],
+    'baby carrots': [{ label: 'Walmart baby-cut 454 g', grams: 454 }],
+    'chicken breast': [{ label: 'Walmart Maple Leaf tray, 6 to 7 pieces (about 1.4 kg)', grams: 1400 }, { label: 'Walmart Maple Leaf tray, 3 to 5 pieces (about 0.8 kg)', grams: 830 }],
+    'chicken thigh': [{ label: 'Walmart Maple Leaf value pack, 8 to 12 thighs (about 1 kg)', grams: 1035 }],
+  };
+  // Pack choices for an item: its known packs first, then "exact amount" (no leftover). The first one is the default.
+  function packOptions(key, neededG) {
+    const known = (PACK_SIZES[key] || []).map((p) => ({ label: p.label, grams: p.grams }));
+    return known.concat([{ label: 'Exact amount needed (no leftover)', grams: Math.round(Number(neededG) || 0) }]);
+  }
+
   function normalizeName(s) {
     return String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
   }
@@ -517,7 +532,7 @@
     DENSITY_G_PER_CUP, densityFor, convertGrams, formatAmount, normalizeName,
     sectionFor, buildLibraryIndex, resolveExercise,
     validateWorkoutPlan, validateMealPlan, nutritionTotals, dayNutrition,
-    buildShoppingList, exerciseHistory, compareSessions, cooldownFor, warmupFor, dailyStretchFor, dailyMinutes,
+    PACK_SIZES, packOptions, buildShoppingList, exerciseHistory, compareSessions, cooldownFor, warmupFor, dailyStretchFor, dailyMinutes,
     REGION_OF, weeklyLoad, latestSoreness, autoSoreness, shiftISO, replacementsFor,
   };
 

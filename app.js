@@ -472,6 +472,7 @@
 
   function renderMeals() {
     const plan = state.mealPlan;
+    if (plan && plan.starts && weekLogsFor !== plan.starts) loadWeekLogs();
     let html = '<div class="row spread"><span class="muted">Show amounts in</span>' + unitSelect('meal-unit', mealUnit) + '</div>';
     if (!plan) {
       html += '<div class="card"><h3>No meal plan yet</h3><p class="muted">Your weekly meal plan shows here once Claude makes it. You can also import one in the Import tab.</p></div>';
@@ -483,12 +484,17 @@
     const totalLine = (t) => t.kcal + ' kcal · P ' + t.protein_g + ' g · C ' + t.carbs_g + ' g · F ' + t.fat_g + ' g' + (t.fiber_n ? ' · Fiber ' + t.fiber_g + ' g' : '') + (t.missing ? ' · some figures missing' : '');
     plan.days.forEach((d, di) => {
       const dayT = L.dayNutrition(d);
+      const eatenMeals = (d.meals || []).filter((m) => weekEaten[d.date + '|' + m.name]);
+      const eatenT = L.nutritionTotals(eatenMeals.flatMap((m) => m.ingredients || []));
+      const eatenNote = '<p style="margin:6px 0 0;font-size:13px">Eaten so far: ' + eatenT.kcal + ' of 3,200 kcal' + (eatenMeals.length ? ' · fiber ' + eatenT.fiber_g + ' g' : '') + ' (' + eatenMeals.length + ' of ' + (d.meals || []).length + ' meals ticked)</p>';
       const fiberNote = dayT.fiber_n ? '<p style="margin:6px 0 0;font-size:13px" class="' + (dayT.fiber_g >= FIBER_GOAL ? 'good' : 'muted') + '">Fiber ' + dayT.fiber_g + ' g of a ' + FIBER_GOAL + ' g goal' + (dayT.fiber_g >= FIBER_GOAL ? '' : ' (' + Math.round(FIBER_GOAL - dayT.fiber_g) + ' g to go)') + '</p>' : '';
       html += '<h2>' + esc(d.date ? fmtDay(d.date) : 'Day ' + (di + 1)) + '</h2>' +
-        '<div class="card"><p style="margin:0 0 6px"><strong>Day total</strong>: ' + esc(totalLine(dayT)) + '</p>' + fiberNote + '</div>';
+        '<div class="card"><p style="margin:0 0 6px"><strong>Day total</strong>: ' + esc(totalLine(dayT)) + '</p>' + fiberNote + eatenNote + '</div>';
       (d.meals || []).forEach((m) => {
         const mT = L.nutritionTotals(m.ingredients || []);
+        const eatKey = d.date + '|' + m.name;
         html += '<div class="card"><h3>' + esc(m.name) + '</h3>' +
+          '<label class="check" style="padding:4px 0"><input type="checkbox" data-eat="' + esc(eatKey) + '" ' + (weekEaten[eatKey] ? 'checked' : '') + '> Eaten</label>' +
           '<div class="meta muted">' + esc(totalLine(mT)) + (m.servings ? ' · ' + esc(m.servings) + ' serving(s)' : '') + '</div><div style="margin-top:6px">';
         (m.ingredients || []).forEach((ing) => {
           const conv = L.convertGrams(Number(ing.amount_g), ing.name, mealUnit);
@@ -508,6 +514,48 @@
   }
 
   // Shopping ----------------------------------------------------------------
+  // Shopping and meal logs for the plan's week, from Supabase. Kept in memory and refreshed when the plan changes.
+  let weekPurchases = {};
+  let weekEaten = {};
+  let weekLogsFor = null;
+  const neededG = {};
+  function packChoice(key, need) {
+    const opts = L.packOptions(key, need);
+    const saved = state.packs && state.packs[key];
+    return opts.some((o) => o.grams === saved) ? saved : opts[0].grams;
+  }
+  function upsertRow(table, body, onConflict) {
+    if (!SUPABASE) return Promise.resolve();
+    return getSession().catch(() => null).then((s) => s && fetch(SUPABASE.url + '/rest/v1/' + table + '?on_conflict=' + onConflict, {
+      method: 'POST',
+      headers: Object.assign({}, authHeaders(s), { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' }),
+      body: JSON.stringify(body),
+    })).then((r) => { if (r && !r.ok) toast('Could not save to your account (error ' + r.status + ').', 'err'); }).catch(() => {});
+  }
+  function savePurchase(key, bought) {
+    const plan = state.mealPlan;
+    if (!plan || !plan.starts) return;
+    const pack = packChoice(key, neededG[key] || 0);
+    weekPurchases[key] = { item: key, pack_g: pack, bought };
+    upsertRow('grocery_purchases', { week_starts: plan.starts, item: key, store: 'Walmart', pack_g: pack, bought }, 'user_id,week_starts,item');
+  }
+  async function loadWeekLogs() {
+    if (!SUPABASE || !index || !state.mealPlan || !state.mealPlan.starts) return;
+    const start = state.mealPlan.starts;
+    if (weekLogsFor === start) return;
+    weekLogsFor = start;
+    const s = await getSession();
+    if (!s) return;
+    const end = addDaysISO(start, 6);
+    const [p, e] = await Promise.all([
+      fetch(SUPABASE.url + '/rest/v1/grocery_purchases?select=item,pack_g,bought&week_starts=eq.' + start, { headers: authHeaders(s) }),
+      fetch(SUPABASE.url + '/rest/v1/meal_logs?select=log_date,meal_name,eaten&log_date=gte.' + start + '&log_date=lte.' + end, { headers: authHeaders(s) }),
+    ]);
+    if (p.ok) { weekPurchases = {}; (await p.json()).forEach((r) => { weekPurchases[r.item] = r; }); }
+    if (e.ok) { weekEaten = {}; (await e.json()).forEach((r) => { weekEaten[r.log_date + '|' + r.meal_name] = !!r.eaten; }); }
+    render();
+  }
+
   function renderShopping() {
     const plan = state.mealPlan;
     let html = '<div class="row spread"><span class="muted">Show amounts in</span>' + unitSelect('shop-unit', mealUnit) + '</div>';
@@ -518,6 +566,7 @@
     }
     const pantry = new Set(state.pantry);
     const list = L.buildShoppingList(plan, pantry);
+    if (plan.starts && weekLogsFor !== plan.starts) loadWeekLogs();
     if (!list.length) html += '<p class="muted">Nothing to buy. Everything is in your pantry.</p>';
     list.forEach((group) => {
       html += '<h2>' + esc(group.section) + '</h2><div class="card">';
@@ -525,10 +574,17 @@
         const conv = L.convertGrams(it.grams, it.name, mealUnit);
         const amount = conv ? L.formatAmount(conv) : it.grams + ' g';
         const done = !!state.checked[it.key];
+        neededG[it.key] = it.grams;
+        const opts = L.packOptions(it.key, it.grams);
+        const chosen = packChoice(it.key, it.grams);
+        const leftover = Math.max(0, chosen - it.grams);
         html += '<div class="check ' + (done ? 'done' : '') + '">' +
           '<input type="checkbox" data-check="' + esc(it.key) + '" ' + (done ? 'checked' : '') + '>' +
-          '<span>' + esc(it.name) + ' <span class="muted">' + esc(amount) + '</span></span>' +
-          '<button class="small" style="margin-left:auto" data-have="' + esc(it.key) + '">I have it</button></div>';
+          '<span>' + esc(it.name) + ' <span class="muted">' + esc(amount) + '</span>' +
+          (leftover > 0 ? '<br><span class="muted" style="font-size:12px">Leftover about ' + Math.round(leftover) + ' g for next week</span>' : '') + '</span>' +
+          '<select data-pack="' + esc(it.key) + '" style="margin-left:auto;max-width:160px;font-size:13px">' +
+          opts.map((o) => '<option value="' + o.grams + '"' + (o.grams === chosen ? ' selected' : '') + '>' + esc(o.label) + '</option>').join('') + '</select>' +
+          '<button class="small" style="margin-left:6px" data-have="' + esc(it.key) + '">I have it</button></div>';
       });
       html += '</div>';
     });
@@ -1007,7 +1063,7 @@
 
   // Import & backup --------------------------------------------------------
   // Shown on the Import tab so you can tell which version of the app your phone has loaded.
-  const APP_VERSION = 'v1.76';
+  const APP_VERSION = 'v1.77';
 
   const PROMPT = [
     'Plan my week using this exact JSON format, and output only the JSON.',
@@ -1323,7 +1379,24 @@
     }
     if (t.id === 'meal-unit') { mealUnit = t.value; state.mealUnit = mealUnit; save(); renderMeals(); return; }
     if (t.id === 'shop-unit') { mealUnit = t.value; state.mealUnit = mealUnit; save(); renderShopping(); return; }
-    if (t.dataset.check) { state.checked[t.dataset.check] = t.checked; save(); renderShopping(); return; }
+    if (t.dataset.pack) {
+      state.packs = state.packs || {};
+      state.packs[t.dataset.pack] = Number(t.value);
+      save();
+      if (weekPurchases[t.dataset.pack] && weekPurchases[t.dataset.pack].bought) savePurchase(t.dataset.pack, true);
+      renderShopping();
+      return;
+    }
+    if (t.dataset.eat) {
+      const cut = t.dataset.eat.indexOf('|');
+      const date = t.dataset.eat.slice(0, cut);
+      const name = t.dataset.eat.slice(cut + 1);
+      weekEaten[t.dataset.eat] = t.checked;
+      upsertRow('meal_logs', { log_date: date, meal_name: name, eaten: t.checked }, 'user_id,log_date,meal_name');
+      renderMeals();
+      return;
+    }
+    if (t.dataset.check) { state.checked[t.dataset.check] = t.checked; save(); savePurchase(t.dataset.check, t.checked); renderShopping(); return; }
     if (t.id === 'prog-ex') { state.progressEx = t.value; save(); renderProgress(); return; }
     if (t.id === 'cmp-a') { state.cmpA = t.value; save(); renderProgress(); return; }
     if (t.id === 'cmp-b') { state.cmpB = t.value; save(); renderProgress(); return; }
@@ -1497,6 +1570,7 @@
     state.mealPlan = current.plan;
     save();
     render();
+    loadWeekLogs();
   }
 
   function choiceOf(x) {
